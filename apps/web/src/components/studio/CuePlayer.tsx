@@ -6,13 +6,15 @@
  * queue items can be dropped on it; its own track can be dragged onto a player
  * (starting at the position you found) or into the queue.
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { GripVertical, Headphones, Pause, Play, Search, Square } from "lucide-react";
+import { ElementMeter, contextCanPickOutput, useElementMeter } from "../../lib/audio-meter";
 import { trackLine } from "../../lib/format";
 import type { Media, QueueItem, StudioPlayerId } from "../../lib/types";
 import { command } from "../console";
 import { Button, Panel, Select, cx } from "../ui";
 import { droppedMedia, droppedQueueUid, isMediaDrag, isQueueDrag, startMediaDrag } from "./drag";
+import { VuBar } from "../meters";
 import { tenths } from "./PlayerDeck";
 
 export interface CueTrack {
@@ -87,6 +89,38 @@ export function CuePlayer({
   const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
   const [sink, setSink] = useState(() => localStorage.getItem(SINK_KEY) ?? "");
   const canPickOutput = typeof (HTMLMediaElement.prototype as SinkAudio).setSinkId === "function";
+  // Stereo level meter, attached on the first play (it then carries the sound, see lib/audio-meter).
+  const meterRef = useRef<ElementMeter | null>(null);
+  const [metered, setMetered] = useState(false);
+  const getMeter = useCallback(() => meterRef.current, []);
+  const levels = useElementMeter(getMeter, playing && metered);
+  /**
+   * The meter for this element, created on the first play. Skipped when headphones are
+   * chosen but the browser cannot route Web Audio to them (Firefox): the output wins.
+   */
+  const ensureMeter = (a: SinkAudio): ElementMeter | null => {
+    if (meterRef.current) return meterRef.current;
+    if (sink !== "" && !contextCanPickOutput) return null;
+    try {
+      const m = new ElementMeter(a);
+      if (sink !== "") void m.setSink(sink);
+      meterRef.current = m;
+      setMetered(true);
+      return m;
+    } catch {
+      return null;
+    }
+  };
+  // Once the meter carries the sound, only a browser with AudioContext.setSinkId can switch output.
+  const outputLocked = metered && !contextCanPickOutput;
+  // Leaving the studio: release the meter's audio context together with the element.
+  useEffect(
+    () => () => {
+      meterRef.current?.close();
+      meterRef.current = null;
+    },
+    [],
+  );
 
   // New track: load it at its cue-in, paused.
   useEffect(() => {
@@ -109,7 +143,9 @@ export function CuePlayer({
   }, [track]);
 
   useEffect(() => {
-    if (ref.current) ref.current.volume = volume;
+    // With the meter on, the volume sits after its measuring point (it shows the signal level).
+    if (meterRef.current) meterRef.current.setVolume(volume);
+    else if (ref.current) ref.current.volume = volume;
   }, [volume]);
 
   useEffect(() => {
@@ -120,6 +156,13 @@ export function CuePlayer({
   }, [canPickOutput]);
 
   useEffect(() => {
+    const m = meterRef.current;
+    if (m) {
+      void m.setSink(sink).then((ok) => {
+        if (!ok) setSink("");
+      });
+      return;
+    }
     const a = ref.current;
     if (a?.setSinkId) void a.setSinkId(sink).catch(() => setSink(""));
   }, [sink]);
@@ -146,6 +189,8 @@ export function CuePlayer({
       setPlaying(false);
     } else {
       if (pos >= track.duration) a.currentTime = track.cueIn;
+      // Inside the click: the meter's audio context may only start on a user gesture.
+      ensureMeter(a)?.resume();
       void a.play().then(() => setPlaying(true));
     }
   };
@@ -272,6 +317,14 @@ export function CuePlayer({
                 Outro {track.outro !== null ? tenths(Math.max(0, track.outro - pos)) : "–"}
               </span>
             </div>
+            <div className="mt-2">
+              <VuBar
+                label="Level"
+                peak={Math.max(levels[0].peak, levels[1].peak)}
+                rms={Math.max(levels[0].rms, levels[1].rms)}
+                ch={levels}
+              />
+            </div>
             {controls ? (
               <div className="mt-3 flex flex-wrap gap-2">
                 {(["A", "B"] as const).map((p) => (
@@ -316,6 +369,12 @@ export function CuePlayer({
               aria-label="Pre-listen output"
               className="h-7 min-w-0 flex-1 text-xs"
               value={sink}
+              disabled={outputLocked}
+              title={
+                outputLocked
+                  ? "This browser cannot switch the output while the level meter is on. Choose the output before the first play (after a page reload), or use Chrome/Edge."
+                  : undefined
+              }
               onChange={(e) => {
                 setSink(e.target.value);
                 localStorage.setItem(SINK_KEY, e.target.value);

@@ -7,7 +7,7 @@
  * so they are (nearly) gapless; auto-next starts the other player when one
  * ends or when a manual fade-out begins (a hand-made crossfade).
  */
-import { Meter, dbToGain } from "@radio/core";
+import { Meter, dbToGain, type MeterReading } from "@radio/core";
 import type {
   QueueItem,
   StudioCartState,
@@ -232,7 +232,7 @@ export class StudioPlayer implements StudioSource {
     this.maybePreloadLoop();
   }
 
-  readMeter(): { peak: number; rms: number; position: number } {
+  readMeter(): MeterReading & { position: number } {
     return { ...this.meter.read(), position: this.position };
   }
 
@@ -423,7 +423,7 @@ export class CartBank implements StudioSource {
     for (let i = 0; i < n; i += 1) out[i] = out[i]! + s[i]!;
   }
 
-  readMeter(): { peak: number; rms: number; position: number } {
+  readMeter(): MeterReading & { position: number } {
     return { ...this.meter.read(), position: 0 };
   }
 

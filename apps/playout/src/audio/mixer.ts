@@ -12,8 +12,10 @@ import {
   floatToInt16,
   gainToDb,
   measure,
+  type Level,
+  type MeterReading,
 } from "@radio/core";
-import type { MeterFrame } from "@radio/shared";
+import type { MeterFrame, StereoLevels } from "@radio/shared";
 import type { Deck } from "./deck.js";
 import type { LiveBus } from "./live-bus.js";
 
@@ -27,8 +29,8 @@ export interface StudioSource {
   readonly id: string;
   /** Adds `frames` frames into `out` (interleaved stereo float). */
   mixInto(out: Float32Array, frames: number): void;
-  /** Peak/RMS since the last read plus the live position, for the 10 Hz meter frame. */
-  readMeter(): { peak: number; rms: number; position: number };
+  /** Peak/RMS (together and left/right) since the last read plus the live position (10 Hz). */
+  readMeter(): MeterReading & { position: number };
   /** True while an audible deck is still filling its buffer (test harnesses wait on this). */
   starving(): boolean;
 }
@@ -181,11 +183,13 @@ export class Mixer {
         peak: round(m.peak),
         rms: round(m.rms),
         gain: round(gainToDb(this.busGain[name])),
+        ch: stereo(m),
       };
     });
     return {
       masterPeak: round(master.peak),
       masterRms: round(master.rms),
+      masterCh: stereo(master),
       buses,
       duckGain: round(gainToDb(this.duck.current)),
       players: this.studio.map((src) => {
@@ -195,6 +199,7 @@ export class Mixer {
           peak: round(m.peak),
           rms: round(m.rms),
           position: Math.round(m.position * 100) / 100,
+          ch: stereo(m),
         };
       }),
     };
@@ -211,4 +216,15 @@ export class Mixer {
 
 function round(v: number): number {
   return Math.round(v * 10) / 10;
+}
+
+/** Left/right levels for the wire, rounded to 0.1 dB. */
+function stereo(m: MeterReading): StereoLevels {
+  const ch = (l: Level) => ({ peak: round(l.peak), rms: round(l.rms) });
+  return [ch(m.ch[0]), ch(m.ch[1])];
+}
+
+/** A meter reading for the wire: both channels together plus left/right, 0.1 dB. */
+export function meterLevels(m: MeterReading): { peak: number; rms: number; ch: StereoLevels } {
+  return { peak: round(m.peak), rms: round(m.rms), ch: stereo(m) };
 }

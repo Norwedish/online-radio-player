@@ -12,9 +12,12 @@ import {
   setMount,
   setMuted,
   setVolume,
+  streamMeter,
   togglePlay,
   usePlayer,
 } from "../hooks/player";
+import { useElementMeter } from "../lib/audio-meter";
+import { MiniVu } from "./meters";
 import {
   monitorActive,
   setMonitorVolume,
@@ -59,6 +62,10 @@ export function MiniPlayer() {
   const status = showDirect ? monStatus : streamStatus;
   const active = showDirect ? monOn : isActive(streamStatus);
   const busy = status === "connecting" || status === "reconnecting";
+  // Stereo level of what you hear: the direct feed reports its own, the stream is measured here.
+  const monLevels = useMonitor((s) => s.levels);
+  const streamLevels = useElementMeter(streamMeter, !showDirect && streamStatus === "playing");
+  const showMeter = active && (showDirect || streamMeter() !== null);
 
   useEffect(() => {
     void loadStreams();
@@ -148,6 +155,13 @@ export function MiniPlayer() {
       >
         {label}
       </span>
+      {showMeter ? (
+        <MiniVu
+          ch={showDirect ? monLevels : streamLevels}
+          label={showDirect ? "Direct feed level" : "Stream level"}
+          className="hidden sm:flex"
+        />
+      ) : null}
       <button
         type="button"
         onClick={() => {

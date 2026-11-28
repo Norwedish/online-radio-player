@@ -16,7 +16,12 @@ class MonitorPlayer extends AudioWorkletProcessor {
     this.target = Math.round((sampleRate * options.processorOptions.targetMs) / 1000);
     this.priming = true;
     this.underruns = 0;
-    this.peak = 0;
+    // Left/right level since the last report (peak and sum of squares).
+    this.peakL = 0;
+    this.peakR = 0;
+    this.sumL = 0;
+    this.sumR = 0;
+    this.metered = 0;
     this.tick = 0;
     this.port.onmessage = (e) => {
       const d = e.data;
@@ -71,18 +76,27 @@ class MonitorPlayer extends AudioWorkletProcessor {
       R[i] = b;
       const p = a < 0 ? -a : a;
       const q = b < 0 ? -b : b;
-      if (p > this.peak) this.peak = p;
-      if (q > this.peak) this.peak = q;
+      if (p > this.peakL) this.peakL = p;
+      if (q > this.peakR) this.peakR = q;
+      this.sumL += a * a;
+      this.sumR += b * b;
+      this.metered++;
       this.rd = (this.rd + 1) % this.cap;
       this.count--;
     }
     if (++this.tick % 40 === 0) {
+      const n = this.metered || 1;
       this.port.postMessage({
         bufferedMs: (this.count / sampleRate) * 1000,
         underruns: this.underruns,
-        peak: this.peak,
+        peak: Math.max(this.peakL, this.peakR),
+        peakL: this.peakL,
+        peakR: this.peakR,
+        rmsL: Math.sqrt(this.sumL / n),
+        rmsR: Math.sqrt(this.sumR / n),
       });
-      this.peak = 0;
+      this.peakL = this.peakR = this.sumL = this.sumR = 0;
+      this.metered = 0;
     }
     return true;
   }

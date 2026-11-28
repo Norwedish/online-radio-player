@@ -48,9 +48,12 @@ export function PlayerDeck({
   controls,
   onLoad,
   onPreview,
+  side = player.id === "A" ? "right" : "left",
 }: {
   player: StudioPlayer;
   controls: boolean;
+  /** Where the vertical meter and fader sit: facing the other player (A right, B left). */
+  side?: "left" | "right";
   /** Open the library drawer to load this player. */
   onLoad: () => void;
   /** Send the loaded track to the headphone cue player. */
@@ -123,9 +126,10 @@ export function PlayerDeck({
           `Loaded into ${id}${dropped.cuePoint ? ` at ${tenths(dropped.cuePoint)}` : ""}`,
         );
       }}
+      // No own card: both players share one (Studio). On air: a red inner edge on this half.
       className={cx(
-        "relative flex flex-col gap-3 rounded-lg border bg-panel p-4",
-        onAir ? "border-clip/70 shadow-[0_0_0_1px_rgb(255_77_79/0.25)]" : "border-line",
+        "relative flex gap-3 rounded-lg p-4",
+        onAir && "bg-clip/5 ring-1 ring-inset ring-clip/60",
       )}
     >
       {dropOver ? (
@@ -139,219 +143,228 @@ export function PlayerDeck({
           {onAir ? `Player ${id} is on air` : `Drop to load into ${id}`}
         </div>
       ) : null}
-      <header className="flex items-center gap-2">
-        <span
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
+        <header className="flex items-center gap-2">
+          <span
+            className={cx(
+              "flex size-8 items-center justify-center rounded font-display text-xl font-bold",
+              onAir ? "bg-clip text-white" : "bg-panel-2 text-legend",
+            )}
+          >
+            {id}
+          </span>
+          <Badge tone={STATUS[player.status].tone}>{STATUS[player.status].label}</Badge>
+          {player.fading ? <Badge tone="warn">fading</Badge> : null}
+          {player.loop ? <Badge tone="info">loop</Badge> : null}
+          {player.autoNext ? <Badge tone="info">auto-next</Badge> : null}
+          <span className="ml-auto font-display text-sm tnum text-faint">
+            {dur ? tenths(dur) : ""}
+          </span>
+        </header>
+
+        <div className="min-h-12">
+          <p className="truncate font-display text-xl font-semibold leading-tight">
+            {item ? item.title || trackLine(item) : "No track loaded"}
+          </p>
+          <p className="truncate text-sm text-muted">{item?.kind === "news" ? "" : item?.artist}</p>
+        </div>
+
+        {/* Timers: remaining is the one that matters on air. */}
+        <div className="grid grid-cols-[1fr_auto] items-end gap-2">
+          <div>
+            <span className="text-xs uppercase tracking-wider text-faint">Remaining</span>
+            <p
+              className={cx(
+                "font-display text-4xl font-semibold leading-none tnum",
+                onAir && remaining < 10 ? "text-clip" : onAir && remaining < 30 ? "text-tally" : "",
+              )}
+              aria-label={`Player ${id} remaining`}
+            >
+              −{tenths(item ? remaining : null)}
+            </p>
+          </div>
+          <div className="text-right">
+            <span className="text-xs uppercase tracking-wider text-faint">Elapsed</span>
+            <p className="font-display text-2xl leading-none tnum text-muted">
+              {tenths(item ? pos : null)}
+            </p>
+          </div>
+        </div>
+        <dl className="grid grid-cols-4 gap-2 text-center">
+          <Timer
+            label="Intro"
+            value={toIntro}
+            hint={intro === null ? "not set" : toIntro === null ? "vocals" : ""}
+            accent="info"
+          />
+          <Timer
+            label={inOutro ? "In outro" : "Outro"}
+            value={inOutro ? remaining : toOutro}
+            hint={outro === null ? "not set" : ""}
+            accent="tally"
+          />
+          <Timer label="Cue" value={item ? player.cuePoint : null} />
+          <Timer
+            label="Loop"
+            value={player.loop && item ? Math.max(0, dur - player.cuePoint) : null}
+            hint={player.loop ? "" : "off"}
+          />
+        </dl>
+
+        {/* Progress: click or arrow keys to seek; markers for cue, intro and outro. */}
+        <div
+          role="slider"
+          tabIndex={controls && item ? 0 : -1}
+          aria-label={`Player ${id} position`}
+          aria-valuemin={0}
+          aria-valuemax={Math.round(dur)}
+          aria-valuenow={Math.round(pos)}
+          aria-valuetext={`${tenths(pos)} of ${tenths(dur)}`}
+          onClick={seekAt}
+          onKeyDown={seekKey}
           className={cx(
-            "flex size-8 items-center justify-center rounded font-display text-xl font-bold",
-            onAir ? "bg-clip text-white" : "bg-panel-2 text-legend",
+            "relative h-6 overflow-hidden rounded bg-desk",
+            controls && item ? "cursor-pointer" : "",
           )}
         >
-          {id}
-        </span>
-        <Badge tone={STATUS[player.status].tone}>{STATUS[player.status].label}</Badge>
-        {player.fading ? <Badge tone="warn">fading</Badge> : null}
-        {player.loop ? <Badge tone="info">loop</Badge> : null}
-        {player.autoNext ? <Badge tone="info">auto-next</Badge> : null}
-        <span className="ml-auto font-display text-sm tnum text-faint">
-          {dur ? tenths(dur) : ""}
-        </span>
-      </header>
-
-      <div className="min-h-12">
-        <p className="truncate font-display text-xl font-semibold leading-tight">
-          {item ? item.title || trackLine(item) : "No track loaded"}
-        </p>
-        <p className="truncate text-sm text-muted">{item?.kind === "news" ? "" : item?.artist}</p>
-      </div>
-
-      {/* Timers: remaining is the one that matters on air. */}
-      <div className="grid grid-cols-[1fr_auto] items-end gap-2">
-        <div>
-          <span className="text-xs uppercase tracking-wider text-faint">Remaining</span>
-          <p
-            className={cx(
-              "font-display text-4xl font-semibold leading-none tnum",
-              onAir && remaining < 10 ? "text-clip" : onAir && remaining < 30 ? "text-tally" : "",
-            )}
-            aria-label={`Player ${id} remaining`}
-          >
-            −{tenths(item ? remaining : null)}
-          </p>
+          {intro !== null ? (
+            <span
+              className="absolute inset-y-0 left-0 bg-info/20"
+              style={{ width: `${pct(intro)}%` }}
+            />
+          ) : null}
+          {outro !== null ? (
+            <span
+              className="absolute inset-y-0 right-0 bg-tally/15"
+              style={{ left: `${pct(outro)}%` }}
+            />
+          ) : null}
+          <span
+            className={cx("absolute inset-y-0 left-0", onAir ? "bg-legend/35" : "bg-legend/20")}
+            style={{ width: `${pct(pos)}%` }}
+          />
+          {item ? (
+            <span
+              className="absolute inset-y-0 w-0.5 bg-signal"
+              style={{ left: `${pct(player.cuePoint)}%` }}
+              title={`Cue ${tenths(player.cuePoint)}`}
+            />
+          ) : null}
+          <span
+            className="absolute inset-y-0 w-0.5 bg-legend"
+            style={{ left: `${pct(pos)}%` }}
+            aria-hidden
+          />
         </div>
-        <div className="text-right">
-          <span className="text-xs uppercase tracking-wider text-faint">Elapsed</span>
-          <p className="font-display text-2xl leading-none tnum text-muted">
-            {tenths(item ? pos : null)}
-          </p>
-        </div>
-      </div>
-      <dl className="grid grid-cols-4 gap-2 text-center">
-        <Timer
-          label="Intro"
-          value={toIntro}
-          hint={intro === null ? "not set" : toIntro === null ? "vocals" : ""}
-          accent="info"
-        />
-        <Timer
-          label={inOutro ? "In outro" : "Outro"}
-          value={inOutro ? remaining : toOutro}
-          hint={outro === null ? "not set" : ""}
-          accent="tally"
-        />
-        <Timer label="Cue" value={item ? player.cuePoint : null} />
-        <Timer
-          label="Loop"
-          value={player.loop && item ? Math.max(0, dur - player.cuePoint) : null}
-          hint={player.loop ? "" : "off"}
-        />
-      </dl>
 
-      {/* Progress: click or arrow keys to seek; markers for cue, intro and outro. */}
-      <div
-        role="slider"
-        tabIndex={controls && item ? 0 : -1}
-        aria-label={`Player ${id} position`}
-        aria-valuemin={0}
-        aria-valuemax={Math.round(dur)}
-        aria-valuenow={Math.round(pos)}
-        aria-valuetext={`${tenths(pos)} of ${tenths(dur)}`}
-        onClick={seekAt}
-        onKeyDown={seekKey}
-        className={cx(
-          "relative h-6 overflow-hidden rounded bg-desk",
-          controls && item ? "cursor-pointer" : "",
-        )}
-      >
-        {intro !== null ? (
-          <span
-            className="absolute inset-y-0 left-0 bg-info/20"
-            style={{ width: `${pct(intro)}%` }}
-          />
-        ) : null}
-        {outro !== null ? (
-          <span
-            className="absolute inset-y-0 right-0 bg-tally/15"
-            style={{ left: `${pct(outro)}%` }}
-          />
-        ) : null}
-        <span
-          className={cx("absolute inset-y-0 left-0", onAir ? "bg-legend/35" : "bg-legend/20")}
-          style={{ width: `${pct(pos)}%` }}
-        />
-        {item ? (
-          <span
-            className="absolute inset-y-0 w-0.5 bg-signal"
-            style={{ left: `${pct(player.cuePoint)}%` }}
-            title={`Cue ${tenths(player.cuePoint)}`}
-          />
-        ) : null}
-        <span
-          className="absolute inset-y-0 w-0.5 bg-legend"
-          style={{ left: `${pct(pos)}%` }}
-          aria-hidden
-        />
-      </div>
-
-      {controls ? (
-        <>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="lg"
-              tone={onAir ? "default" : "primary"}
-              disabled={!item}
-              onClick={() => command(`${base}/${onAir && !player.fading ? "pause" : "play"}`)}
-              aria-label={onAir && !player.fading ? `Pause player ${id}` : `Play player ${id}`}
-            >
-              {onAir && !player.fading ? <Pause className="size-5" /> : <Play className="size-5" />}
-            </Button>
-            <Button
-              size="lg"
-              disabled={!item || player.status === "loaded"}
-              onClick={() => command(`${base}/stop`)}
-              aria-label={`Stop player ${id} (back to cue)`}
-              title="Stop and return to the cue point"
-            >
-              <Square className="size-4" fill="currentColor" />
-            </Button>
-            <Button
-              size="lg"
-              disabled={!onAir || player.fading}
-              onClick={() => command(`${base}/fade`, { seconds: 3 })}
-              title="Fade out over 3 s, then stop at the cue point"
-            >
-              <TrendingDown className="size-4" /> Fade
-            </Button>
-            <Button
-              size="lg"
-              tone="ghost"
-              disabled={!item}
-              onClick={() => command(base, { cuePoint: Math.max(0, pos) }, "PATCH")}
-              title="Set the cue point to the current position"
-            >
-              <ArrowDownToLine className="size-4" /> Cue here
-            </Button>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              tone={player.loop ? "primary" : "default"}
-              aria-pressed={player.loop}
-              disabled={!item}
-              onClick={() => command(base, { loop: !player.loop }, "PATCH")}
-            >
-              <Repeat className="size-4" /> Loop
-            </Button>
-            <Button
-              size="sm"
-              tone={player.autoNext ? "primary" : "default"}
-              aria-pressed={player.autoNext}
-              onClick={() => command(base, { autoNext: !player.autoNext }, "PATCH")}
-              title={`When ${id} ends or fades out, start player ${id === "A" ? "B" : "A"}`}
-            >
-              <SkipForward className="size-4" /> Auto-next
-            </Button>
-            <Button
-              size="sm"
-              tone="ghost"
-              disabled={!item || player.cuePoint === 0}
-              onClick={() => command(base, { cuePoint: 0 }, "PATCH")}
-            >
-              Reset cue
-            </Button>
-            <span className="ml-auto flex gap-1">
+        {controls ? (
+          <>
+            <div className="flex flex-wrap items-center gap-2">
               <Button
-                size="sm"
+                size="lg"
+                tone={onAir ? "default" : "primary"}
+                disabled={!item}
+                onClick={() => command(`${base}/${onAir && !player.fading ? "pause" : "play"}`)}
+                aria-label={onAir && !player.fading ? `Pause player ${id}` : `Play player ${id}`}
+              >
+                {onAir && !player.fading ? (
+                  <Pause className="size-5" />
+                ) : (
+                  <Play className="size-5" />
+                )}
+              </Button>
+              <Button
+                size="lg"
+                disabled={!item || player.status === "loaded"}
+                onClick={() => command(`${base}/stop`)}
+                aria-label={`Stop player ${id} (back to cue)`}
+                title="Stop and return to the cue point"
+              >
+                <Square className="size-4" fill="currentColor" />
+              </Button>
+              <Button
+                size="lg"
+                disabled={!onAir || player.fading}
+                onClick={() => command(`${base}/fade`, { seconds: 3 })}
+                title="Fade out over 3 s, then stop at the cue point"
+              >
+                <TrendingDown className="size-4" /> Fade
+              </Button>
+              <Button
+                size="lg"
                 tone="ghost"
                 disabled={!item}
-                onClick={onPreview}
-                title="Pre-listen in your headphones"
+                onClick={() => command(base, { cuePoint: Math.max(0, pos) }, "PATCH")}
+                title="Set the cue point to the current position"
               >
-                <Headphones className="size-4" />
-                <span className="sr-only">Pre-listen player {id}</span>
+                <ArrowDownToLine className="size-4" /> Cue here
               </Button>
-              <Button size="sm" disabled={onAir} onClick={onLoad}>
-                <FolderOpen className="size-4" /> Load
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                tone={player.loop ? "primary" : "default"}
+                aria-pressed={player.loop}
+                disabled={!item}
+                onClick={() => command(base, { loop: !player.loop }, "PATCH")}
+              >
+                <Repeat className="size-4" /> Loop
+              </Button>
+              <Button
+                size="sm"
+                tone={player.autoNext ? "primary" : "default"}
+                aria-pressed={player.autoNext}
+                onClick={() => command(base, { autoNext: !player.autoNext }, "PATCH")}
+                title={`When ${id} ends or fades out, start player ${id === "A" ? "B" : "A"}`}
+              >
+                <SkipForward className="size-4" /> Auto-next
               </Button>
               <Button
                 size="sm"
                 tone="ghost"
-                disabled={!item || onAir}
-                onClick={() => command(`${base}/eject`)}
-                aria-label={`Eject player ${id}`}
+                disabled={!item || player.cuePoint === 0}
+                onClick={() => command(base, { cuePoint: 0 }, "PATCH")}
               >
-                <Eject className="size-4" />
+                Reset cue
               </Button>
-            </span>
-          </div>
-        </>
-      ) : null}
+              <span className="ml-auto flex gap-1">
+                <Button
+                  size="sm"
+                  tone="ghost"
+                  disabled={!item}
+                  onClick={onPreview}
+                  title="Pre-listen in your headphones"
+                >
+                  <Headphones className="size-4" />
+                  <span className="sr-only">Pre-listen player {id}</span>
+                </Button>
+                <Button size="sm" disabled={onAir} onClick={onLoad}>
+                  <FolderOpen className="size-4" /> Load
+                </Button>
+                <Button
+                  size="sm"
+                  tone="ghost"
+                  disabled={!item || onAir}
+                  onClick={() => command(`${base}/eject`)}
+                  aria-label={`Eject player ${id}`}
+                >
+                  <Eject className="size-4" />
+                </Button>
+              </span>
+            </div>
+          </>
+        ) : null}
+      </div>
 
-      <div className="flex flex-col gap-2 border-t border-line pt-3">
-        <VuBar label={`Level ${id}`} peak={live?.peak ?? -120} rms={live?.rms ?? -120} />
-        <div className="flex items-center gap-3 text-sm">
-          <label htmlFor={`fader-${id}`} className="w-20 text-xs text-muted">
-            Fader
-          </label>
+      {/* Fader, then meter, on the side facing the other player (A right, B left):
+          the two meters meet in the middle. */}
+      <div
+        className={cx(
+          "flex shrink-0 gap-3 border-line",
+          side === "right" ? "border-l pl-3" : "order-first flex-row-reverse border-r pr-3",
+        )}
+      >
+        <div className="flex flex-col items-center gap-1.5">
           <input
             id={`fader-${id}`}
             type="range"
@@ -367,13 +380,26 @@ export function PlayerDeck({
             onPointerUp={sendGain}
             onKeyUp={sendGain}
             onDoubleClick={() => command(base, { gainDb: 0 }, "PATCH")}
-            className="flex-1 accent-tally"
+            aria-label={`Player ${id} fader`}
             title="Double-click for 0 dB"
+            // Vertical, bottom = −∞ (writing-mode range inputs: Chrome, Edge, Firefox, Safari 17+).
+            className="min-h-0 w-6 flex-1 accent-tally [direction:rtl] [writing-mode:vertical-lr]"
           />
-          <span className="w-14 text-right font-display tnum">
-            {shownGain <= -60 ? "−∞" : `${shownGain > 0 ? "+" : ""}${shownGain.toFixed(1)}`} dB
+          <span className="font-display text-sm tnum">
+            {shownGain <= -60 ? "−∞" : `${shownGain > 0 ? "+" : ""}${shownGain.toFixed(1)}`}
           </span>
+          <label htmlFor={`fader-${id}`} className="text-xs text-muted">
+            Fader
+          </label>
         </div>
+        <VuBar
+          vertical
+          scaleSide={side === "right" ? "left" : "right"}
+          label={`Level ${id}`}
+          peak={live?.peak ?? -120}
+          rms={live?.rms ?? -120}
+          ch={live?.ch}
+        />
       </div>
     </section>
   );

@@ -88,6 +88,42 @@ describe("meters (M4.1)", () => {
     expect(meter.read().peak).toBeCloseTo(gainToDb(0.25), 1);
     expect(meter.read().peak).toBe(-120);
   });
+
+  it("meters left and right apart (interleaved stereo)", () => {
+    // Left at 0.5, right at 0.125 (−12 dB lower), as constant DC for exact numbers.
+    const frames = 4800;
+    const buf = new Float32Array(frames * 2);
+    for (let i = 0; i < frames; i += 1) {
+      buf[2 * i] = 0.5;
+      buf[2 * i + 1] = -0.125;
+    }
+    const meter = new Meter();
+    meter.add(buf);
+    const r = meter.read();
+    expect(r.ch[0].peak).toBeCloseTo(gainToDb(0.5), 2);
+    expect(r.ch[0].rms).toBeCloseTo(gainToDb(0.5), 2);
+    expect(r.ch[1].peak).toBeCloseTo(gainToDb(0.125), 2);
+    expect(r.ch[1].rms).toBeCloseTo(gainToDb(0.125), 2);
+    // Together: the louder peak, the energy of both channels.
+    expect(r.peak).toBeCloseTo(gainToDb(0.5), 2);
+    expect(r.rms).toBeCloseTo(gainToDb(Math.sqrt((0.25 + 0.015625) / 2)), 2);
+    expect(meter.read().ch[1].rms).toBe(-120);
+  });
+
+  it("meters s16le PCM the same as float samples", () => {
+    const frames = 4800;
+    const pcm = Buffer.alloc(frames * 4);
+    for (let i = 0; i < frames; i += 1) {
+      pcm.writeInt16LE(16384, i * 4); // left 0.5
+      pcm.writeInt16LE(-4096, i * 4 + 2); // right −0.125
+    }
+    const meter = new Meter();
+    meter.addInt16(pcm);
+    const r = meter.read();
+    expect(r.ch[0].peak).toBeCloseTo(gainToDb(0.5), 2);
+    expect(r.ch[1].rms).toBeCloseTo(gainToDb(0.125), 2);
+    expect(r.peak).toBeCloseTo(gainToDb(0.5), 2);
+  });
 });
 
 describe("ducking envelope", () => {

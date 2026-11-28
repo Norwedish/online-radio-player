@@ -178,13 +178,25 @@ export interface PlayoutState {
   studio?: StudioState;
 }
 
+/** One channel's level in dBFS. */
+export interface ChannelLevel {
+  peak: number;
+  rms: number;
+}
+/** Left and right channel levels. */
+export type StereoLevels = [ChannelLevel, ChannelLevel];
+
 export interface Meter {
   masterPeak: number;
   masterRms: number;
-  buses: { name: string; peak: number; rms: number; gain: number }[];
+  /** Master left/right (absent while talking to an older worker). */
+  masterCh?: StereoLevels;
+  /** After Stereo Tool: what goes to the encoders (absent while talking to an older worker). */
+  processed?: { peak: number; rms: number; ch: StereoLevels };
+  buses: { name: string; peak: number; rms: number; gain: number; ch?: StereoLevels }[];
   duckGain: number;
   /** Studio players ("A", "B") and the cart bank ("carts"): level and live position. */
-  players?: { id: string; peak: number; rms: number; position: number }[];
+  players?: { id: string; peak: number; rms: number; position: number; ch?: StereoLevels }[];
 }
 
 export interface Media {

@@ -5,6 +5,7 @@
  */
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { Meter } from "@radio/core";
 import {
   secret,
   stereotoolKeyFile,
@@ -16,7 +17,7 @@ import {
 } from "@radio/shared";
 import { AudioClock } from "./audio/clock.js";
 import { LiveBus } from "./audio/live-bus.js";
-import { Mixer } from "./audio/mixer.js";
+import { Mixer, meterLevels } from "./audio/mixer.js";
 import { PlayoutEngine } from "./engine.js";
 import { EncoderHub, type EncoderTarget } from "./encoders/hub.js";
 import { LiveServer } from "./live/live-server.js";
@@ -50,6 +51,8 @@ export class PlayoutWorker {
   private recording: { id: string; path: string } | null = null;
   private alertDedupe = new Map<string, number>();
   private icecastAlerted = false;
+  /** Level of what goes to the encoders (after Stereo Tool), read with the 10 Hz meters. */
+  private readonly processedMeter = new Meter();
 
   constructor(
     readonly config: RuntimeConfig,
@@ -165,7 +168,11 @@ export class PlayoutWorker {
       log: this.log,
       alert: (a) => this.alert(a),
     });
-    st.onOutput((chunk) => this.hub.write(chunk));
+    st.onOutput((chunk) => {
+      // What the encoders get: metered for the console's "after Stereo Tool" meter.
+      this.processedMeter.addInt16(chunk);
+      this.hub.write(chunk);
+    });
     await st.start();
     return st;
   }
@@ -195,7 +202,14 @@ export class PlayoutWorker {
     this.engine.start();
     // 10 Hz meters, 2 s status, encoder watchdog.
     this.timers.push(
-      setInterval(() => this.protocol.broadcast("meter", this.mixer.readMeters()), 100),
+      setInterval(
+        () =>
+          this.protocol.broadcast("meter", {
+            ...this.mixer.readMeters(),
+            processed: meterLevels(this.processedMeter.read()),
+          }),
+        100,
+      ),
     );
     this.timers.push(
       setInterval(() => {

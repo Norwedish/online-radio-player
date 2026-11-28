@@ -167,6 +167,18 @@ the monitor stops the header's stream player and the other way round.
 **Mixer**: master and per-bus meters (the _Studio_ bus carries the players and carts; it ducks
 under the mic like automation), and the **master fader**.
 
+**Meters** are stereo everywhere, with left above right; the number is the louder side.
+
+- **Measured by the station:** master, buses and players A/B.
+- **Measured in your browser:** pre-listen, the direct monitor, and the stream player in the
+  header and on the listener page. These show the signal level, so they keep moving with the
+  volume turned down.
+- **Microphone:** it is recorded mono and goes on air in the centre, so L and R are the same.
+- **Not shown in Safari or on iPhone/iPad:** the stream player meter is left out there, because
+  those browsers can play that audio silently once it is measured.
+- **Output device and the pre-listen meter:** in Firefox, pick the pre-listen output device
+  before the first play.
+
 **Emergency**: switches to the emergency loop; clear it to return to automation. The worker also
 does this by itself after `audio.silenceSeconds` of silence (automation mode).
 

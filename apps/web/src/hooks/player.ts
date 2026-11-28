@@ -6,6 +6,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { get } from "../lib/api";
+import { ElementMeter, isSameOrigin, isWebKitMedia } from "../lib/audio-meter";
 import { claimAudio, releaseAudio } from "./audio-focus";
 
 export interface StreamMount {
@@ -69,6 +70,39 @@ function set(patch: Partial<PlayerSnapshot>): void {
 
 let audio: HTMLAudioElement | null = null;
 let hls: { destroy(): void } | null = null;
+/** Stereo level meter on the stream (lib/audio-meter); it carries the sound once attached. */
+let meter: ElementMeter | null = null;
+let meterRefused = false;
+
+/**
+ * Attaches the level meter, only when every stream comes from this site: a stream from
+ * elsewhere cannot be measured and would play silent through the meter.
+ */
+function ensureMeter(a: HTMLAudioElement): void {
+  if (meter || meterRefused) return;
+  // Safari/iOS: media-element audio through Web Audio can come out silent there. Sound first.
+  if (isWebKitMedia()) {
+    meterRefused = true;
+    return;
+  }
+  // The stream list is fetched when a player shows; until then, play without a meter.
+  if (snapshot.mounts.length === 0) return;
+  const urls = [...snapshot.mounts.map((m) => m.url), snapshot.hls];
+  if (!urls.every(isSameOrigin)) {
+    meterRefused = true;
+    return;
+  }
+  try {
+    meter = new ElementMeter(a);
+  } catch {
+    meterRefused = true;
+  }
+}
+
+/** The stream's level meter, or null (not playing yet, or a stream from another site). */
+export function streamMeter(): ElementMeter | null {
+  return meter;
+}
 /** True while the user wants sound: drives automatic reconnects. */
 let wanted = false;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -202,6 +236,9 @@ export function playStream(): void {
   claimAudio("stream", stopStream);
   wanted = true;
   retryDelay = 1_000;
+  // Inside the click: the meter's audio context may only start on a user gesture (Safari is strict).
+  ensureMeter(el());
+  meter?.resume();
   void connect();
 }
 
@@ -222,15 +259,23 @@ export function setMount(mount: string): void {
   if (wanted) playStream();
 }
 
+/** Applies volume/mute: on the meter's gain once it carries the sound, else on the element. */
+function applyVolume(): void {
+  if (meter) meter.setVolume(snapshot.volume, snapshot.muted);
+  else if (audio) {
+    audio.volume = snapshot.volume;
+    audio.muted = snapshot.muted;
+  }
+}
+
 export function setVolume(volume: number): void {
-  if (audio) audio.volume = volume;
   set({ volume, muted: volume === 0 ? snapshot.muted : false });
-  if (audio) audio.muted = snapshot.muted;
+  applyVolume();
 }
 
 export function setMuted(muted: boolean): void {
-  if (audio) audio.muted = muted;
   set({ muted });
+  applyVolume();
 }
 
 export function usePlayer<T>(select: (s: PlayerSnapshot) => T): T {

@@ -211,7 +211,8 @@ export default function Studio() {
 
       <div className="grid gap-4 xl:grid-cols-[1fr_380px]">
         <div className="flex min-w-0 flex-col gap-4">
-          <div className="grid gap-4 lg:grid-cols-2">
+          {/* Players A and B in one card; their meters meet in the middle. */}
+          <div className="grid divide-y divide-line rounded-lg border border-line bg-panel lg:grid-cols-2 lg:divide-x lg:divide-y-0">
             {(["A", "B"] as const).map((id) => (
               <PlayerDeck
                 key={id}
@@ -297,7 +298,20 @@ function MixerPanel({ state, controls }: { state: PlayoutState | null; controls:
   return (
     <Panel title="Mixer">
       <div className="flex flex-col gap-2">
-        <VuBar label="Master" peak={meter?.masterPeak ?? -120} rms={meter?.masterRms ?? -120} />
+        <VuBar
+          label="Master"
+          peak={meter?.masterPeak ?? -120}
+          rms={meter?.masterRms ?? -120}
+          ch={meter?.masterCh}
+        />
+        {meter?.processed ? (
+          <VuBar
+            label={state?.stereotool.bypassed ? "Out (bypass)" : "Stereo Tool"}
+            peak={meter.processed.peak}
+            rms={meter.processed.rms}
+            ch={meter.processed.ch}
+          />
+        ) : null}
         {meter?.buses
           .filter(
             (b) =>
@@ -305,7 +319,13 @@ function MixerPanel({ state, controls }: { state: PlayoutState | null; controls:
               (b.name !== "emergency" || state?.emergency.active),
           )
           .map((b) => (
-            <VuBar key={b.name} label={BUS_LABEL[b.name] ?? b.name} peak={b.peak} rms={b.rms} />
+            <VuBar
+              key={b.name}
+              label={BUS_LABEL[b.name] ?? b.name}
+              peak={b.peak}
+              rms={b.rms}
+              ch={b.ch}
+            />
           ))}
       </div>
       <div className="mt-4 flex items-center gap-3 text-sm">

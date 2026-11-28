@@ -6,6 +6,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { post } from "../lib/api";
+import type { StereoLevels } from "../lib/types";
 import { claimAudio, releaseAudio } from "./audio-focus";
 
 export type MonitorStatus = "idle" | "connecting" | "playing" | "reconnecting" | "error";
@@ -23,8 +24,15 @@ export interface MonitorSnapshot {
   bufferedMs: number;
   underruns: number;
   peakDb: number;
+  /** Left/right level of what you hear (peak and RMS, dBFS). */
+  levels: StereoLevels;
   error: string | null;
 }
+
+const SILENT: StereoLevels = [
+  { peak: -120, rms: -120 },
+  { peak: -120, rms: -120 },
+];
 
 const KEY = "radio-monitor";
 
@@ -47,6 +55,7 @@ let snapshot: MonitorSnapshot = {
   bufferedMs: 0,
   underruns: 0,
   peakDb: -120,
+  levels: SILENT,
   error: null,
 };
 const subscribers = new Set<() => void>();
@@ -121,11 +130,24 @@ async function connect(): Promise<void> {
     node = n;
     gain = g;
     n.port.onmessage = (e) => {
-      const d = e.data as { bufferedMs: number; underruns: number; peak: number };
+      const d = e.data as {
+        bufferedMs: number;
+        underruns: number;
+        peak: number;
+        peakL: number;
+        peakR: number;
+        rmsL: number;
+        rmsR: number;
+      };
+      const db = (v: number) => (v > 0 ? Math.round(20 * Math.log10(v) * 10) / 10 : -120);
       set({
         bufferedMs: Math.round(d.bufferedMs),
         underruns: d.underruns,
-        peakDb: d.peak > 0 ? Math.round(20 * Math.log10(d.peak)) : -120,
+        peakDb: db(d.peak),
+        levels: [
+          { peak: db(d.peakL), rms: db(d.rmsL) },
+          { peak: db(d.peakR), rms: db(d.rmsR) },
+        ],
       });
     };
     if (snapshot.sinkId && c.setSinkId) await c.setSinkId(snapshot.sinkId).catch(() => {});
@@ -177,7 +199,7 @@ export function stopMonitor(): void {
   releaseAudio("monitor");
   wanted = false;
   teardown();
-  set({ status: "idle", bufferedMs: 0, peakDb: -120 });
+  set({ status: "idle", bufferedMs: 0, peakDb: -120, levels: SILENT });
 }
 
 export function toggleMonitor(): void {

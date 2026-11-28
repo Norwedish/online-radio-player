@@ -13,10 +13,13 @@ import {
   setMount,
   setMuted,
   setVolume,
+  streamMeter,
   togglePlay,
   usePlayer,
 } from "../../hooks/player";
+import { MiniVu } from "../../components/meters";
 import { api, errorMessage, get } from "../../lib/api";
+import { useElementMeter } from "../../lib/audio-meter";
 import { clock } from "../../lib/format";
 
 interface NowPlayingResponse {
@@ -131,6 +134,8 @@ export default function Listen() {
   const np0 = d?.nowPlaying;
   const playing = player === "playing" || player === "buffering";
   const busy = player === "connecting" || player === "reconnecting";
+  // Stereo level of the stream (measured in this browser; absent on Safari/iOS).
+  const levels = useElementMeter(streamMeter, player === "playing");
 
   return (
     <div style={brand} className="min-h-screen bg-[var(--brand-bg)] text-legend">
@@ -205,7 +210,10 @@ export default function Listen() {
                   )}
                 </button>
                 <div className="flex flex-col gap-2">
-                  <span className="text-sm text-muted">
+                  <span className="flex items-center gap-3 text-sm text-muted">
+                    {player === "playing" && streamMeter() ? (
+                      <MiniVu ch={levels} label="Stream level" className="w-20" />
+                    ) : null}
                     {player === "error"
                       ? "The stream can't be reached right now. Try another quality or come back in a minute."
                       : player === "buffering"

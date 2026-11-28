@@ -165,13 +165,29 @@ export interface StudioState {
   carts: StudioCartState[];
 }
 
+/** One channel's level in dBFS. */
+export interface ChannelLevel {
+  peak: number;
+  rms: number;
+}
+/** Left and right channel levels. */
+export type StereoLevels = [ChannelLevel, ChannelLevel];
+
 export interface MeterFrame {
+  /** Both channels together. */
   masterPeak: number;
   masterRms: number;
-  buses: { name: string; peak: number; rms: number; gain: number }[];
+  /** Master left/right (absent from workers older than stereo metering). */
+  masterCh?: StereoLevels;
+  /**
+   * What goes to the encoders, after Stereo Tool (or the unprocessed master while it is
+   * bypassed or restarting). Absent from older workers.
+   */
+  processed?: { peak: number; rms: number; ch: StereoLevels };
+  buses: { name: string; peak: number; rms: number; gain: number; ch?: StereoLevels }[];
   duckGain: number;
   /** Studio players and the cart bus: levels plus live positions for the timers (10 Hz). */
-  players?: { id: string; peak: number; rms: number; position: number }[];
+  players?: { id: string; peak: number; rms: number; position: number; ch?: StereoLevels }[];
 }
 
 /** Commands API → worker. */

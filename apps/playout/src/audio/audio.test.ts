@@ -112,6 +112,34 @@ describe("Mixer (M4.3)", () => {
     expect(maxPeak).toBeGreaterThan(-3);
   });
 
+  it("meters left and right apart (master and bus)", async () => {
+    // A tone on the left only; the right channel is silent.
+    const mixer = new Mixer(new LiveBus(), { duckDb: -12, duckAttackMs: 50, duckReleaseMs: 500 });
+    const d = new Deck({
+      path: "lavfi:aevalsrc=0.5*sin(2*PI*440*t)|0:s=48000:d=3",
+      cueIn: 0,
+      duration: 3,
+      fadeIn: 0,
+      fadeOut: 0,
+      gainDb: 0,
+    });
+    d.load(0);
+    d.play();
+    mixer.decks.automation.add(d);
+    while (!d.ready) await sleep(5);
+    mixer.readMeters();
+    for (let i = 0; i < 50; i += 1) mixer.render(480);
+    const m = mixer.readMeters();
+    const [left, right] = m.masterCh!;
+    expect(left.peak).toBeGreaterThan(-8);
+    expect(right.peak).toBeLessThan(-90);
+    expect(m.masterPeak).toBeCloseTo(left.peak, 0);
+    const auto = m.buses.find((b) => b.name === "automation")!;
+    expect(auto.ch![0].rms).toBeGreaterThan(-12);
+    expect(auto.ch![1].rms).toBeLessThan(-90);
+    d.stop();
+  });
+
   it("ducks automation by the configured depth while live is active", async () => {
     const live = new LiveBus(20);
     const mixer = new Mixer(live, { duckDb: -12, duckAttackMs: 20, duckReleaseMs: 200 });

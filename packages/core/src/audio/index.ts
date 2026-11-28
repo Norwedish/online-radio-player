@@ -167,28 +167,65 @@ export function measure(
   return { peak: gainToDb(peak), rms: gainToDb(rms) };
 }
 
-/** Accumulating meter that reports and resets (for 10 Hz meter updates). */
+/** One channel's level in dBFS. */
+export interface Level {
+  peak: number;
+  rms: number;
+}
+
+/** Both channels together (`peak`/`rms`) plus left and right (`ch`). */
+export interface MeterReading extends Level {
+  ch: [Level, Level];
+}
+
+/**
+ * Accumulating meter over interleaved stereo samples (L, R, L, R, …) that reports
+ * and resets (for 10 Hz meter updates): both channels together and each one apart.
+ */
 export class Meter {
-  private peak = 0;
-  private sum = 0;
+  private peakL = 0;
+  private peakR = 0;
+  private sumL = 0;
+  private sumR = 0;
   private count = 0;
 
   add(samples: Float32Array, length = samples.length, gain = 1): void {
-    for (let i = 0; i < length; i += 1) {
-      const v = Math.abs(samples[i]! * gain);
-      if (v > this.peak) this.peak = v;
-      this.sum += v * v;
+    for (let i = 0; i + 1 < length; i += 2) {
+      const l = Math.abs(samples[i]! * gain);
+      const r = Math.abs(samples[i + 1]! * gain);
+      if (l > this.peakL) this.peakL = l;
+      if (r > this.peakR) this.peakR = r;
+      this.sumL += l * l;
+      this.sumR += r * r;
     }
     this.count += length;
   }
 
-  read(): { peak: number; rms: number } {
-    const out = {
-      peak: gainToDb(this.peak),
-      rms: gainToDb(this.count ? Math.sqrt(this.sum / this.count) : 0),
+  /** Same as add(), straight from interleaved s16le stereo PCM (e.g. Stereo Tool's output). */
+  addInt16(pcm: Buffer): void {
+    const n = pcm.length >> 1;
+    for (let i = 0; i + 1 < n; i += 2) {
+      const l = Math.abs(pcm.readInt16LE(i * 2) / 32768);
+      const r = Math.abs(pcm.readInt16LE(i * 2 + 2) / 32768);
+      if (l > this.peakL) this.peakL = l;
+      if (r > this.peakR) this.peakR = r;
+      this.sumL += l * l;
+      this.sumR += r * r;
+    }
+    this.count += n - (n & 1);
+  }
+
+  read(): MeterReading {
+    const perChannel = this.count / 2;
+    const level = (peak: number, sum: number, n: number): Level => ({
+      peak: gainToDb(peak),
+      rms: gainToDb(n ? Math.sqrt(sum / n) : 0),
+    });
+    const out: MeterReading = {
+      ...level(Math.max(this.peakL, this.peakR), this.sumL + this.sumR, this.count),
+      ch: [level(this.peakL, this.sumL, perChannel), level(this.peakR, this.sumR, perChannel)],
     };
-    this.peak = 0;
-    this.sum = 0;
+    this.peakL = this.peakR = this.sumL = this.sumR = 0;
     this.count = 0;
     return out;
   }

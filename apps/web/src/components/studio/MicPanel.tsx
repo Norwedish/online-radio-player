@@ -233,10 +233,19 @@ export function MicPanel() {
             </option>
           ))}
         </Select>
+        {/* The mic is captured mono and goes on air in the centre: both sides show the same. */}
         <VuBar
           label={muted ? "Muted" : "Mic"}
           peak={muted ? -120 : level.peak}
           rms={muted ? -120 : level.rms}
+          ch={
+            muted
+              ? [
+                  { peak: -120, rms: -120 },
+                  { peak: -120, rms: -120 },
+                ]
+              : [level, level]
+          }
         />
         <div className="flex items-center gap-3 text-sm">
           <label htmlFor="mic-gain" className="w-20 text-xs text-muted">
