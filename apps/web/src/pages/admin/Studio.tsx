@@ -40,7 +40,7 @@ const BOUNDARY_LABEL: Record<string, string> = {
 };
 
 const BUS_LABEL: Record<string, string> = {
-  automation: "Automation",
+  automation: "Auto DJ",
   voiceover: "Voice-over",
   studio: "Studio",
   live: "Live mic",
@@ -151,7 +151,7 @@ export default function Studio() {
         title="Studio"
         description={
           controls
-            ? "1 / 2 play or pause the players. While automation is on air: Space pauses, → skips, R replays."
+            ? "1 / 2 play or pause the players. While Auto DJ is on air: Space pauses, → skips, R replays."
             : "Read-only view of the studio."
         }
         actions={
@@ -162,13 +162,13 @@ export default function Studio() {
                   tone="primary"
                   onClick={() => command("/api/studio/manual", { enabled: false })}
                 >
-                  <RotateCcw className="size-4" /> Hand back to automation
+                  <RotateCcw className="size-4" /> Hand back to Auto DJ
                 </Button>
               ) : (
                 <ConfirmButton
                   tone="default"
                   onConfirm={() => command("/api/studio/manual", { enabled: true })}
-                  confirmLabel="Confirm: fade out automation"
+                  confirmLabel="Confirm: fade out Auto DJ"
                 >
                   <Hand className="size-4" /> Take manual control
                 </ConfirmButton>
@@ -199,12 +199,12 @@ export default function Studio() {
             manual ? "bg-tally text-desk" : "bg-signal/20 text-signal",
           )}
         >
-          {manual ? "MANUAL" : "AUTOMATION"}
+          {manual ? "MANUAL" : "AUTO DJ"}
         </span>
         <span className="text-muted">
           {manual
-            ? "You are driving the station with the players. Automation is on hold; 60 s of silence hands it back automatically."
-            : "Automation runs the station. Press play on a player to take over; cart pads play on top without taking over."}
+            ? "You are driving the station with the players. Auto DJ is on hold; 60 s of silence hands it back automatically."
+            : "Auto DJ runs the station. Press play on a player to take over; cart pads play on top without taking over."}
         </span>
         {state?.live.active ? <Badge tone="bad">live mic {state.live.mode}</Badge> : null}
       </div>

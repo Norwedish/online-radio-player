@@ -66,6 +66,9 @@ export function NowPlayingCard({
   const position = paused ? np.position : Math.min(np.duration, (now - np.startedAt) / 1000);
   const pct = np.duration > 0 ? Math.min(100, (position / np.duration) * 100) : 0;
   const remaining = np.duration - position;
+  // Same as the studio players: yellow from 30 s, red/yellow blink in the last 15 s.
+  const ending = !paused && remaining < 15;
+  const late = !paused && remaining < 30;
   return (
     <div className="flex gap-4">
       <img
@@ -102,13 +105,15 @@ export function NowPlayingCard({
           aria-label="Track progress"
         >
           <div
-            className={cx("h-full", remaining < 10 ? "bg-tally" : "bg-legend")}
+            className={cx("h-full", ending ? "end-flash-bg" : late ? "bg-tally" : "bg-legend")}
             style={{ width: `${pct}%` }}
           />
         </div>
         <div className="mt-1 flex justify-between font-display text-sm tnum text-muted">
           <span>{mmss(position)}</span>
-          <span className={remaining < 10 ? "text-tally" : ""}>−{mmss(remaining)}</span>
+          <span className={ending ? "end-flash" : late ? "text-tally" : ""}>
+            −{mmss(remaining)}
+          </span>
         </div>
       </div>
     </div>

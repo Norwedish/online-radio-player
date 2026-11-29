@@ -121,7 +121,8 @@ its top edge to resize it.
 - Or use the row buttons: 🎧 pre-listen (or double-click the row), **A** / **B** load, and _Queue
   next_.
 
-**Automation** (the station runs itself):
+**Auto DJ** (automation: the station runs itself). Its countdown turns yellow 30 s before the
+end and blinks red/yellow in the last 15 s, like the players:
 
 - Transport: **Skip**, **Pause/Resume**, **Stop/Start automation**, **Replay last**.
 - Keyboard: **Space** pause/resume, **→** skip, **R** replay last (not while typing in a field).
@@ -141,7 +142,7 @@ its top edge to resize it.
   crossfade), a per-player **fader** (double-click for 0 dB) and level meter.
 - Keyboard: **1** / **2** play or pause player A / B.
 - **Manual mode**: pressing play on a player takes over from automation — the automation track
-  fades out and is held. **Hand back to automation** fades the players out; automation resumes the
+  fades out and is held. **Hand back to Auto DJ** fades the players out; Auto DJ resumes the
   held track (or rejoins the schedule if a news boundary has passed). _Take manual control_ does the
   same without starting a player. In manual mode 60 s of silence hands back automatically.
 - Intro/outro markers are set per track in _Media library → track → Intro end / Outro start_; the

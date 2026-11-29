@@ -48,7 +48,7 @@ test("studio automation: skip changes the track, pause/resume and the queue surv
   await expect(page).toHaveURL(/\/admin\/studio$/);
   const automation = page
     .locator("section")
-    .filter({ has: page.getByRole("heading", { name: "Automation", exact: true }) });
+    .filter({ has: page.getByRole("heading", { name: "Auto DJ", exact: true }) });
   const title = automation.locator("p.font-display").first();
   await expect(title).not.toHaveText("");
   const before = await title.textContent();
@@ -100,8 +100,8 @@ test("studio players: playing A takes over from automation, hand back resumes it
   const remaining = a.getByLabel("Player A remaining");
   const first = await remaining.textContent();
   await expect(remaining).not.toHaveText(first ?? "", { timeout: 5_000 });
-  await page.getByRole("button", { name: "Hand back to automation" }).click();
-  await expect(page.getByText("AUTOMATION", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Hand back to Auto DJ" }).click();
+  await expect(page.getByText("AUTO DJ", { exact: true })).toBeVisible();
   await expect(a.getByText("Cued", { exact: true })).toBeVisible({ timeout: 10_000 });
   // The tab opens the drawer again.
   await page.getByRole("button", { name: "Library", exact: true }).click();

@@ -58,7 +58,7 @@ export default function Events() {
     <>
       <PageHeader
         title="Events"
-        description="Priority slots that take over automation: a playlist block, a single stinger, or a reserved live slot. Higher priority (1–10) wins; a lower one waits until the active event ends."
+        description="Priority slots that take over from Auto DJ: a playlist block, a single stinger, or a reserved live slot. Higher priority (1–10) wins; a lower one waits until the active event ends."
         actions={
           manage ? (
             <Button tone="primary" onClick={() => setOpen(true)}>
@@ -118,7 +118,7 @@ export default function Events() {
                             size="sm"
                             tone="danger"
                             onClick={() =>
-                              act(`/api/events/${e.id}/stop`, "Event stopped; automation resumed")
+                              act(`/api/events/${e.id}/stop`, "Event stopped; Auto DJ resumed")
                             }
                           >
                             Stop

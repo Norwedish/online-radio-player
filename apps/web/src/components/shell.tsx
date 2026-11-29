@@ -121,7 +121,7 @@ export function AdminShell() {
       applyState(
         (await post<{ state: PlayoutState }>("/api/playout/emergency", { action: "clear" })).state,
       );
-      toast.success("Automation resumed");
+      toast.success("Auto DJ resumed");
       void qc.invalidateQueries({ queryKey: ["alerts-active"] });
     } catch (e) {
       toast.error(errorMessage(e));
@@ -249,12 +249,11 @@ export function AdminShell() {
           >
             <Siren className="size-5 text-clip" aria-hidden />
             <span>
-              <strong>Emergency loop on air</strong> ({state.emergency.reason}). Automation is
-              muted.
+              <strong>Emergency loop on air</strong> ({state.emergency.reason}). Auto DJ is muted.
             </span>
             {can("playout:control") ? (
               <Button size="sm" tone="live" className="ml-auto" onClick={clearEmergency}>
-                Resume automation
+                Resume Auto DJ
               </Button>
             ) : null}
           </div>

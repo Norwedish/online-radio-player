@@ -96,13 +96,16 @@ describe("Mixer (M4.3)", () => {
     const a = tone(dir, "a", 3, 440, 0.5);
     const b = tone(dir, "b", 3, 660, 0.5);
     const mixer = new Mixer(new LiveBus(), { duckDb: -12, duckAttackMs: 50, duckReleaseMs: 500 });
+    const decks: Deck[] = [];
     for (const p of [a, b]) {
       const d = new Deck({ path: p, cueIn: 0, duration: 3, fadeIn: 0, fadeOut: 0, gainDb: 0 });
       d.load(0);
       d.play();
       mixer.decks.automation.add(d);
+      decks.push(d);
     }
-    await sleep(150);
+    // Wait until both decks have audio buffered (a fixed sleep was flaky under full-suite load).
+    for (let i = 0; i < 400 && !decks.every((d) => d.bufferedSeconds > 2.5); i += 1) await sleep(5);
     let maxPeak = -120;
     for (let i = 0; i < 200; i += 1) {
       const pcm = mixer.render(480);

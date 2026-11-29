@@ -381,7 +381,7 @@ function HourEditor({
             <Toggle
               checked={Boolean(override.live)}
               onChange={(v) => setOverride({ ...override, live: v })}
-              label="Live hour (no automation plan)"
+              label="Live hour (no Auto DJ plan)"
             />
             <Toggle
               checked={Boolean(override.locked)}

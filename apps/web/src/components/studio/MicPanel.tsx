@@ -327,7 +327,7 @@ export function MicPanel() {
           </p>
         ) : (
           <p className="text-xs text-faint">
-            Duck lowers the music under your voice (players included); take over pauses automation.
+            Duck lowers the music under your voice (players included); take over pauses Auto DJ.
             Prefer BUTT or Mixxx? Send to the Icecast <code>/live</code> mount and ask an operator
             to start an Icecast live session.
           </p>

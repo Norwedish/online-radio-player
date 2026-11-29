@@ -37,7 +37,7 @@ export function AutomationPanel({
   const manual = Boolean(state?.studio?.manual);
   return (
     <Panel
-      title="Automation"
+      title="Auto DJ"
       actions={
         manual ? (
           <Badge tone="warn">on hold</Badge>
@@ -50,8 +50,8 @@ export function AutomationPanel({
     >
       {manual ? (
         <p className="text-sm text-muted">
-          The studio players are on air. Automation resumes the held track (or the schedule) when
-          you hand back.
+          The studio players are on air. Auto DJ resumes the held track (or the schedule) when you
+          hand back.
         </p>
       ) : (
         <NowPlayingCard np={state?.nowPlaying ?? null} paused={state?.paused} compact />
@@ -60,7 +60,7 @@ export function AutomationPanel({
         <div className="mt-4 flex flex-wrap items-center gap-2">
           {state?.stopped ? (
             <Button tone="primary" onClick={() => command("/api/playout/play")} disabled={manual}>
-              <Play className="size-4" /> Start automation
+              <Play className="size-4" /> Start Auto DJ
             </Button>
           ) : state?.paused ? (
             <Button tone="primary" onClick={() => command("/api/playout/resume")}>

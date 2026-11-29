@@ -89,10 +89,26 @@ body {
 .end-flash {
   animation: end-flash 1s step-end infinite;
 }
+/* The same blink for bars (progress). */
+@keyframes end-flash-bg {
+  0% {
+    background-color: var(--color-clip);
+  }
+  50% {
+    background-color: var(--color-tally);
+  }
+}
+.end-flash-bg {
+  animation: end-flash-bg 1s step-end infinite;
+}
 @media (prefers-reduced-motion: reduce) {
   /* No blinking for people who switched animations off: steady red instead. */
   .end-flash {
     animation: none !important;
     color: var(--color-clip);
+  }
+  .end-flash-bg {
+    animation: none !important;
+    background-color: var(--color-clip);
   }
 }
