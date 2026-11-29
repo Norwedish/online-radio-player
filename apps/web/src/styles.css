@@ -76,3 +76,23 @@ body {
 .tally-live {
   animation: tally-pulse 2s ease-in-out infinite;
 }
+
+/* Last seconds of a player: red/yellow blink, half a second each, no fade in between. */
+@keyframes end-flash {
+  0% {
+    color: var(--color-clip);
+  }
+  50% {
+    color: var(--color-tally);
+  }
+}
+.end-flash {
+  animation: end-flash 1s step-end infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  /* No blinking for people who switched animations off: steady red instead. */
+  .end-flash {
+    animation: none !important;
+    color: var(--color-clip);
+  }
+}

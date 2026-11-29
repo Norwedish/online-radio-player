@@ -74,6 +74,8 @@ export function PlayerDeck({
   const toOutro = outro !== null && pos < outro ? outro - pos : null;
   const inOutro = outro !== null && pos >= outro;
   const onAir = player.status === "playing";
+  /** Last 15 s on air: the countdowns blink red/yellow (yellow from 30 s). */
+  const ending = onAir && Boolean(item) && remaining < 15;
   const pct = (v: number) => (dur > 0 ? Math.min(100, Math.max(0, (v / dur) * 100)) : 0);
 
   const seekAt = (e: MouseEvent<HTMLDivElement>) => {
@@ -176,7 +178,7 @@ export function PlayerDeck({
             <p
               className={cx(
                 "font-display text-4xl font-semibold leading-none tnum",
-                onAir && remaining < 10 ? "text-clip" : onAir && remaining < 30 ? "text-tally" : "",
+                ending ? "end-flash" : onAir && remaining < 30 ? "text-tally" : "",
               )}
               aria-label={`Player ${id} remaining`}
             >
@@ -202,6 +204,7 @@ export function PlayerDeck({
             value={inOutro ? remaining : toOutro}
             hint={outro === null ? "not set" : ""}
             accent="tally"
+            flash={inOutro && ending}
           />
           <Timer label="Cue" value={item ? player.cuePoint : null} />
           <Timer
@@ -410,11 +413,14 @@ function Timer({
   value,
   hint,
   accent,
+  flash = false,
 }: {
   label: string;
   value: number | null;
   hint?: string;
   accent?: "info" | "tally";
+  /** Blink red/yellow (the last seconds of the track). */
+  flash?: boolean;
 }) {
   const active = value !== null;
   return (
@@ -425,11 +431,13 @@ function Timer({
           "font-display text-lg leading-tight tnum",
           !active
             ? "text-faint"
-            : accent === "info"
-              ? "text-info"
-              : accent === "tally"
-                ? "text-tally"
-                : "text-legend",
+            : flash
+              ? "end-flash"
+              : accent === "info"
+                ? "text-info"
+                : accent === "tally"
+                  ? "text-tally"
+                  : "text-legend",
         )}
       >
         {active ? tenths(value) : hint || "–"}
