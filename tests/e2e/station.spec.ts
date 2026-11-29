@@ -62,11 +62,15 @@ test("studio automation: skip changes the track, pause/resume and the queue surv
   await expect(page.getByText("paused", { exact: true })).toHaveCount(0);
   await expect(page.getByText(/locked/).first()).toBeVisible();
   // Every queue row shows the planned and the estimated start, both HH:MM:SS.
+  // The header and the rows are rebuilt when the queue changes (skip), so wait
+  // for a row to be attached before checking it.
   const queue = page
     .locator("section")
     .filter({ has: page.getByRole("heading", { name: "Queue", exact: true }) });
+  const firstRow = queue.locator("li").first();
+  await expect(firstRow).toBeAttached();
   await expect(queue.getByText("Est.", { exact: true })).toBeVisible();
-  await expect(queue.locator("li").first()).toContainText(/\d{2}:\d{2}:\d{2}/);
+  await expect(firstRow).toContainText(/\d{2}:\d{2}:\d{2}/);
 });
 
 test("studio players: playing A takes over from automation, hand back resumes it", async ({
