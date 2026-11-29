@@ -43,6 +43,8 @@ export interface DeviceInfo {
   deviceName?: string | null;
   platform?: string | null;
   appVersion?: string | null;
+  /** Numeric build (Android versionCode); compared with `minAppVersionCode` when present. */
+  appVersionCode?: number | null;
   ip: string;
 }
 
@@ -103,6 +105,20 @@ export class DeviceAuthService {
       throw new AuthError("app_access_disabled", "app access is disabled on this station", 403);
   }
 
+  /**
+   * Refuses app builds below `minAppVersionCode`. Clients that don't send a build number (the web
+   * console, older apps) are not affected, so raising the minimum never locks anyone out silently.
+   */
+  private assertAppVersion(appVersionCode: number | null | undefined): void {
+    const min = this.settings.minAppVersionCode;
+    if (min > 0 && appVersionCode != null && appVersionCode < min)
+      throw new AuthError(
+        "app_upgrade_required",
+        `this app version is no longer supported; update to build ${min} or newer`,
+        426,
+      );
+  }
+
   private newTokens() {
     const access = ACCESS_PREFIX + randomToken(32);
     const refresh = REFRESH_PREFIX + randomToken(32);
@@ -150,6 +166,7 @@ export class DeviceAuthService {
     input: { login: string; password: string; totp?: string } & DeviceInfo,
   ): Promise<TokenResponse> {
     this.assertEnabled();
+    this.assertAppVersion(input.appVersionCode);
     const user = await this.auth.verifyCredentials(input.login, input.password, input.totp);
     this.assertDeviceLimit(user.id);
     const t = this.newTokens();
@@ -196,6 +213,7 @@ export class DeviceAuthService {
   /** grant_type=pairing_code */
   pair(input: { code: string } & DeviceInfo): TokenResponse {
     this.assertEnabled();
+    this.assertAppVersion(input.appVersionCode);
     const t = this.newTokens();
     const row = this.repos.devices.completePairing(
       sha256(`pair:${normalizePairingCode(input.code)}`),
@@ -220,8 +238,14 @@ export class DeviceAuthService {
   }
 
   /** grant_type=refresh_token — rotates both tokens. */
-  refresh(input: { refreshToken: string; appVersion?: string | null; ip: string }): TokenResponse {
+  refresh(input: {
+    refreshToken: string;
+    appVersion?: string | null;
+    appVersionCode?: number | null;
+    ip: string;
+  }): TokenResponse {
     this.assertEnabled();
+    this.assertAppVersion(input.appVersionCode);
     const hash = sha256(input.refreshToken);
     const row = this.repos.devices.findByRefresh(hash);
     if (!row) {

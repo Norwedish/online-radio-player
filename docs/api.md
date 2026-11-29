@@ -90,9 +90,11 @@ and, for signed-in users, the full `playout:state`. Events then arrive as `{ "ty
 - Apps authenticate the socket with the same `Authorization: Bearer rat_…` header on the
   handshake.
 - Anonymous sockets only receive `public:now-playing` (title/artist; news shows as "News").
-- Typical events: `playout:state`, `playout:now-playing`, `playout:track-started`, `meter`,
-  `encoder:status`, `stereotool:status`, `alerts:new`, `alerts:resolved`, `requests:new`,
-  `requests:updated`, `media:imported`, `media:scan-done`, `plans:changed`.
+- Events (the complete list, per channel, is in [mobile-app-api.md §5](./mobile-app-api.md#5-live-updates-websocket)):
+  `playout:state`, `playout:now-playing`, `playout:queue`, `playout:meter`, `playout:boundary`,
+  `encoders:status`, `stereotool:status`, `icecast:status`, `worker:status`, `plans:changed`,
+  `events:updated`, `live:status`, `live:session`, `alerts:new`, `alerts:resolved`, `alerts:ack`,
+  `requests:new`, `requests:updated`, `stats:listeners`, `media:imported`, `media:scan-done`.
 
 `/ws/live` is the browser live studio's PCM uplink (ADR 0004); it needs `live:broadcast`.
 
@@ -122,12 +124,13 @@ and, for signed-in users, the full `playout:state`. Events then arrive as `{ "ty
 
 ### System
 
-| Method | Path          | Permission                 | Purpose                                               |
-| ------ | ------------- | -------------------------- | ----------------------------------------------------- |
-| GET    | `/api/health` | `public`                   | Liveness                                              |
-| GET    | `/api/ready`  | `public`                   | Readiness: DB, worker, Icecast, Stereo Tool, encoders |
-| GET    | `/metrics`    | loopback / `METRICS_TOKEN` | Prometheus metrics                                    |
-| GET    | `/api/docs`   | `public`                   | OpenAPI document                                      |
+| Method | Path               | Permission                 | Purpose                                                    |
+| ------ | ------------------ | -------------------------- | ---------------------------------------------------------- |
+| GET    | `/api/health`      | `public`                   | Liveness, version and station `{ name, timezone, locale }` |
+| GET    | `/api/ready`       | `public`                   | Readiness: DB, worker, Icecast, Stereo Tool, encoders      |
+| GET    | `/api/app/version` | `public`                   | Latest remote-control app build and minimum build          |
+| GET    | `/metrics`         | loopback / `METRICS_TOKEN` | Prometheus metrics                                         |
+| GET    | `/api/docs`        | `public`                   | OpenAPI document                                           |
 
 ### Authentication, users, API keys, audit
 

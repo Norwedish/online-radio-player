@@ -472,7 +472,26 @@ const APP_TOKEN_DEFAULTS = {
   refreshTokenDays: 90,
   pairingCodeMinutes: 10,
   maxDevicesPerUser: 10,
+  minAppVersionCode: 0,
+  releases: {},
 };
+/** One published app build, served by GET /api/app/version for the app's update check. */
+const appReleaseSchema = z
+  .object({
+    versionCode: z.number().int().gte(1),
+    versionName: z.string().min(1).max(40),
+    apkUrl: z.string().regex(/^https:\/\/\S+$/),
+    sha256: z
+      .string()
+      .regex(/^[a-f0-9]{64}$/)
+      .optional(),
+    notesUrl: z
+      .string()
+      .regex(/^https:\/\/\S+$/)
+      .optional(),
+    publishedAt: z.string().datetime({ offset: true }).optional(),
+  })
+  .strict();
 const appTokensSchema = z
   .object({
     enabled: z.boolean().default(true).describe("Allow apps to sign in with bearer tokens"),
@@ -486,6 +505,17 @@ const appTokensSchema = z
       .describe("A device unused this long must sign in again"),
     pairingCodeMinutes: z.number().int().gte(2).lte(60).default(10),
     maxDevicesPerUser: z.number().int().gte(1).lte(100).default(10),
+    minAppVersionCode: z
+      .number()
+      .int()
+      .gte(0)
+      .default(0)
+      .describe("Apps older than this build must update before refreshing tokens (0 = no minimum)"),
+    releases: z
+      .object({ stable: appReleaseSchema.optional(), beta: appReleaseSchema.optional() })
+      .strict()
+      .default({})
+      .describe("Latest app builds per update channel, for the app's update check"),
   })
   .strict()
   .default(APP_TOKEN_DEFAULTS);

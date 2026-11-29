@@ -124,6 +124,7 @@ export async function authRoutes(app: FastifyInstance, ctx: AppContext): Promise
     deviceName: z.string().max(80).optional(),
     platform: z.string().max(40).optional(),
     appVersion: z.string().max(40).optional(),
+    appVersionCode: z.number().int().gte(0).optional(),
   };
   const tokenBody = z.discriminatedUnion("grantType", [
     z.object({
@@ -142,6 +143,7 @@ export async function authRoutes(app: FastifyInstance, ctx: AppContext): Promise
       grantType: z.literal("refresh_token"),
       refreshToken: z.string().min(10).max(200),
       appVersion: z.string().max(40).optional(),
+      appVersionCode: z.number().int().gte(0).optional(),
     }),
   ]);
 

@@ -1,10 +1,11 @@
 /** Health/readiness (M12.6), Prometheus metrics (M12.2), WebSocket hub (M6.2), OpenAPI (M11.4). */
 import type { FastifyInstance } from "fastify";
 import WebSocket from "ws";
+import { z } from "zod";
 import { PROJECT_NAME, PROJECT_VERSION, can } from "@radio/shared";
 import type { AppContext } from "../context.js";
 import type { BusMessage, Channel } from "../services/bus.js";
-import { HttpError } from "../http.js";
+import { HttpError, parse } from "../http.js";
 
 export interface RouteInfo {
   method: string;
@@ -29,6 +30,7 @@ export function buildOpenApi(routes: RouteInfo[], ctx: AppContext): Record<strin
       [
         "/api/health",
         "/api/ready",
+        "/api/app/version",
         "/api/auth/login",
         "/api/auth/password/forgot",
         "/api/auth/password/reset",
@@ -102,16 +104,56 @@ export async function systemRoutes(
   ctx: AppContext,
   routes: RouteInfo[],
 ): Promise<void> {
-  app.get("/api/health", { config: { summary: "Liveness", tags: ["system"] } }, async () => ({
-    status: "ok",
-    name: PROJECT_NAME,
-    version: PROJECT_VERSION,
-    boundaryToleranceSeconds: ctx.repos.settings.get(
-      "audio.boundaryToleranceSeconds",
-      ctx.config.audio.boundaryToleranceSeconds,
-    ),
-    uptimeSeconds: Math.round((Date.now() - ctx.startedAt) / 1000),
-  }));
+  app.get("/api/health", { config: { summary: "Liveness", tags: ["system"] } }, async () => {
+    const station = ctx.repos.stations.get(ctx.repos.stationId);
+    return {
+      status: "ok",
+      name: PROJECT_NAME,
+      version: PROJECT_VERSION,
+      // Public anyway (listener pages show it); lets apps confirm the station before sign-in.
+      station: station
+        ? { name: station.name, timezone: station.timezone, locale: station.locale }
+        : null,
+      boundaryToleranceSeconds: ctx.repos.settings.get(
+        "audio.boundaryToleranceSeconds",
+        ctx.config.audio.boundaryToleranceSeconds,
+      ),
+      uptimeSeconds: Math.round((Date.now() - ctx.startedAt) / 1000),
+    };
+  });
+
+  app.get(
+    "/api/app/version",
+    {
+      config: {
+        summary: "Latest remote-control app build per channel and the minimum supported build",
+        tags: ["system"],
+      },
+    },
+    async (req) => {
+      const { channel } = parse(
+        z.object({ channel: z.enum(["stable", "beta"]).default("stable") }),
+        req.query,
+      );
+      const { minAppVersionCode, releases } = ctx.config.users.appTokens;
+      // Beta testers also see stable builds when no newer beta exists.
+      const candidates = channel === "beta" ? [releases.beta, releases.stable] : [releases.stable];
+      const latest =
+        candidates
+          .filter((r): r is NonNullable<typeof r> => r != null)
+          .sort((a, b) => b.versionCode - a.versionCode)[0] ?? null;
+      return {
+        channel,
+        minVersionCode: minAppVersionCode,
+        latestVersionCode: latest?.versionCode ?? null,
+        latestVersionName: latest?.versionName ?? null,
+        apkUrl: latest?.apkUrl ?? null,
+        sha256: latest?.sha256 ?? null,
+        notesUrl: latest?.notesUrl ?? null,
+        publishedAt: latest?.publishedAt ?? null,
+      };
+    },
+  );
 
   app.get(
     "/api/ready",
@@ -272,8 +314,8 @@ export async function systemRoutes(
     }
     const unsubscribe = ctx.bus.subscribe((m: BusMessage) => {
       if (subscribed.has(m.channel)) send({ type: m.type, data: m.data });
-      else if (!user && m.type === "playout:track-started") {
-        const item = (m.data as { item?: { title?: string; artist?: string; kind?: string } }).item;
+      else if (!user && m.type === "playout:now-playing") {
+        const item = m.data as { title?: string; artist?: string; kind?: string } | null;
         send({
           type: "public:now-playing",
           data: {

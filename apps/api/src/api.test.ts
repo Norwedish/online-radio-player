@@ -174,6 +174,7 @@ describe("system", () => {
     expect((await app.inject({ url: "/api/health" })).json()).toMatchObject({
       status: "ok",
       name: "online-radio-player",
+      station: { name: expect.any(String), timezone: expect.any(String) },
     });
     const ready = await app.inject({ url: "/api/ready" });
     expect(ready.statusCode).toBe(200);
@@ -960,6 +961,18 @@ describe("WebSocket (M6.2)", () => {
       anon.once("message", (d) => r(JSON.parse(String(d)))),
     );
     expect(first.data).toMatchObject({ authenticated: false, channels: [] });
+    // Anonymous sockets get a redacted now-playing; news items hide their title.
+    const anonMsgs: { type: string; data: unknown }[] = [];
+    anon.on("message", (d) => anonMsgs.push(JSON.parse(String(d))));
+    ctx.sync.onWorkerEvent("now_playing", { title: "Song", artist: "Band", kind: "music" });
+    ctx.sync.onWorkerEvent("now_playing", { title: "Bulletin 12:00", artist: "ANP", kind: "news" });
+    const t1 = Date.now();
+    while (anonMsgs.length < 2 && Date.now() - t1 < 1000)
+      await new Promise((r) => setTimeout(r, 5));
+    expect(anonMsgs).toEqual([
+      { type: "public:now-playing", data: { title: "Song", artist: "Band" } },
+      { type: "public:now-playing", data: { title: "News", artist: "" } },
+    ]);
     anon.close();
   });
 });
@@ -1210,6 +1223,69 @@ describe("app tokens (remote-control app)", () => {
     });
     expect(doc.paths["/api/auth/token"].post.security).toEqual([]);
     expect(doc.paths["/api/auth/devices/pair"]).toBeTruthy();
+  });
+
+  it("refuses app builds below the minimum; clients without a build number are unaffected", async () => {
+    const t = (
+      await token({ grantType: "password", login: "op1", password: "password-12345" })
+    ).json();
+    ctx.config.users.appTokens.minAppVersionCode = 5;
+    try {
+      const old = await token({
+        grantType: "refresh_token",
+        refreshToken: t.refreshToken,
+        appVersionCode: 4,
+      });
+      expect(old.statusCode).toBe(426);
+      expect(old.json().error.code).toBe("app_upgrade_required");
+      const signIn = await token({
+        grantType: "password",
+        login: "op1",
+        password: "password-12345",
+        appVersionCode: 4,
+      });
+      expect(signIn.json().error.code).toBe("app_upgrade_required");
+      // The refused refresh did not rotate the token, so a current build can still use it.
+      const ok = await token({
+        grantType: "refresh_token",
+        refreshToken: t.refreshToken,
+        appVersionCode: 5,
+      });
+      expect(ok.statusCode).toBe(200);
+      const legacy = await token({
+        grantType: "refresh_token",
+        refreshToken: ok.json().refreshToken,
+      });
+      expect(legacy.statusCode).toBe(200);
+    } finally {
+      ctx.config.users.appTokens.minAppVersionCode = 0;
+    }
+  });
+
+  it("publishes the latest app build per channel", async () => {
+    const empty = (await app.inject({ url: "/api/app/version" })).json();
+    expect(empty).toMatchObject({ channel: "stable", minVersionCode: 0, latestVersionCode: null });
+    const releases = ctx.config.users.appTokens.releases;
+    releases.stable = { versionCode: 3, versionName: "1.0.2", apkUrl: "https://x.test/a.apk" };
+    releases.beta = { versionCode: 2, versionName: "1.0.1-beta", apkUrl: "https://x.test/b.apk" };
+    try {
+      expect((await app.inject({ url: "/api/app/version" })).json()).toMatchObject({
+        latestVersionCode: 3,
+        apkUrl: "https://x.test/a.apk",
+      });
+      // An older beta loses to a newer stable build.
+      expect(
+        (await app.inject({ url: "/api/app/version?channel=beta" })).json().latestVersionName,
+      ).toBe("1.0.2");
+      releases.beta.versionCode = 4;
+      expect(
+        (await app.inject({ url: "/api/app/version?channel=beta" })).json().latestVersionCode,
+      ).toBe(4);
+      expect((await app.inject({ url: "/api/app/version?channel=nightly" })).statusCode).toBe(400);
+    } finally {
+      delete releases.stable;
+      delete releases.beta;
+    }
   });
 });
 

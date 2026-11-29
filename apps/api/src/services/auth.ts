@@ -30,7 +30,8 @@ export class AuthError extends Error {
       | "invalid_token"
       | "token_reused"
       | "app_access_disabled"
-      | "too_many_devices",
+      | "too_many_devices"
+      | "app_upgrade_required",
     message: string,
     readonly statusCode = 401,
   ) {

@@ -39,8 +39,15 @@ POST /api/auth/token
 Content-Type: application/json
 
 { "grantType": "pairing_code", "code": "ABCD-EFGH",
-  "deviceName": "Pixel 9", "platform": "android", "appVersion": "1.0.0" }
+  "deviceName": "Pixel 9", "platform": "android", "appVersion": "1.0.0", "appVersionCode": 10000 }
 ```
+
+`appVersionCode` is the numeric build (Android `versionCode`). It is optional, but when sent the
+server refuses builds below `users.appTokens.minAppVersionCode` with `426 app_upgrade_required` on
+sign-in, pairing and refresh (see [§6](#6-errors-and-limits) and [§7](#7-station-settings)).
+
+Before sending a code or password, the app can show which station it is about to trust:
+`GET /api/health` (no auth) returns `{ status, name, version, station: { name, timezone, locale } }`.
 
 Codes are case-insensitive and dashes/spaces are ignored. No password is typed on the phone, and it
 works for accounts with two-factor authentication.
@@ -83,7 +90,7 @@ revoked: refresh once, then retry the call.
 
 ```http
 POST /api/auth/token
-{ "grantType": "refresh_token", "refreshToken": "rrt_…", "appVersion": "1.0.1" }
+{ "grantType": "refresh_token", "refreshToken": "rrt_…", "appVersion": "1.0.1", "appVersionCode": 10001 }
 ```
 
 Every refresh returns a **new refresh token**; save it and discard the old one. If an old refresh
@@ -179,12 +186,26 @@ val ws = client.newWebSocket(
 )
 ```
 
-The first message is `hello` (`authenticated: true`, your channels), then `playout:state`, then
-events such as `playout:now-playing`, `playout:track-started`, `meter` (10 per second; skip it on
-mobile with `{ "type": "subscribe", "channels": ["playout", "alerts", "requests"] }` if you don't
-draw meters), `alerts:new`, `requests:new`. Send `{ "type": "ping" }` every 30 s. An open socket
-stays connected after its access token expires; on reconnect, use the current token (refresh first
-if it has expired).
+The first message is `hello` (`authenticated`, `channels` you may receive, `workerConnected`), then
+the full `playout:state` snapshot. After that every message is `{ "type": "…", "data": … }`:
+
+| Channel    | Events                                                                                                                                                                                                                                                                                                                    |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `playout`  | `playout:state` (full snapshot), `playout:now-playing` (`NowPlaying` or `null`), `playout:queue`, `playout:meter` (about 10 per second), `playout:boundary` (schedule boundary log entry), `encoders:status`, `stereotool:status`, `icecast:status`, `worker:status` (`{ connected }`), `plans:changed`, `events:updated` |
+| `live`     | `live:status`, `live:session` (`{ active, session }`)                                                                                                                                                                                                                                                                     |
+| `alerts`   | `alerts:new`, `alerts:resolved` (`{ type }`), `alerts:ack` (`{ id }`)                                                                                                                                                                                                                                                     |
+| `requests` | `requests:new`, `requests:updated` (only for roles with `requests:moderate`)                                                                                                                                                                                                                                              |
+| `stats`    | `stats:listeners` (`{ total, mounts }`, every `listenerSampleSeconds`)                                                                                                                                                                                                                                                    |
+| `media`    | `media:imported` (`{ ids }`), `media:scan-done`                                                                                                                                                                                                                                                                           |
+
+Narrow what you receive with `{ "type": "subscribe", "channels": ["playout", "alerts"] }` (channels
+you may not receive are ignored). Meters are part of `playout`, so a client that doesn't draw meters
+still receives them and should simply drop `playout:meter`. Send `{ "type": "ping" }` every 30 s;
+the server answers `pong`. An open socket stays connected after its access token expires; on
+reconnect, use the current token (refresh first if it has expired).
+
+Without a token the socket is public: `hello` lists no channels and the only event is
+`public:now-playing` (`{ title, artist }`, news items as `"News"`).
 
 ## 6. Errors and limits
 
@@ -201,6 +222,7 @@ Every error has the shape `{ "error": { "code": "…", "message": "…" } }`.
 | 403 `account_disabled`               | Account deactivated → back to sign-in                                              |
 | 403 `app_access_disabled`            | The station switched app access off (`users.appTokens.enabled`)                    |
 | 409 `too_many_devices`               | Account has the maximum number of devices (default 10) → remove one in the console |
+| 426 `app_upgrade_required`           | Build below `minAppVersionCode` → keep tokens, ask the user to update (see §7)     |
 | 429 `rate_limited`                   | Slow down: sign-in 10/min, playout control 120/min per IP                          |
 | 503 `worker_unavailable`             | Playout engine is restarting → show "reconnecting", retry                          |
 
@@ -214,9 +236,40 @@ Every error has the shape `{ "error": { "code": "…", "message": "…" } }`.
   "accessTokenMinutes": 60,
   "refreshTokenDays": 90,
   "pairingCodeMinutes": 10,
-  "maxDevicesPerUser": 10
+  "maxDevicesPerUser": 10,
+  "minAppVersionCode": 0,
+  "releases": {
+    "stable": {
+      "versionCode": 10001,
+      "versionName": "1.0.1",
+      "apkUrl": "https://github.com/…/releases/download/v1.0.1/norweradio-admin-1.0.1.apk",
+      "sha256": "…64 hex characters…",
+      "notesUrl": "https://github.com/…/releases/tag/v1.0.1",
+      "publishedAt": "2026-12-01T10:00:00Z"
+    }
+  }
 }
 ```
+
+`releases.stable` / `releases.beta` feed the app's update check, `GET /api/app/version?channel=stable`
+(no auth):
+
+```json
+{
+  "channel": "stable",
+  "minVersionCode": 0,
+  "latestVersionCode": 10001,
+  "latestVersionName": "1.0.1",
+  "apkUrl": "https://…",
+  "sha256": "…",
+  "notesUrl": "https://…",
+  "publishedAt": "2026-12-01T10:00:00Z"
+}
+```
+
+The `beta` channel returns the newer of the beta and stable builds. Without a configured release
+the `latest*` fields are `null`. A refused refresh does not rotate the refresh token, so the app can
+keep its session and refresh again once it has been updated.
 
 Sign-ins, pairings, revocations and token-reuse detections are in the audit log; actions taken
 from an app are audited with its `deviceId`.

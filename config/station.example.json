@@ -186,7 +186,9 @@
       "accessTokenMinutes": 60,
       "refreshTokenDays": 90,
       "pairingCodeMinutes": 10,
-      "maxDevicesPerUser": 10
+      "maxDevicesPerUser": 10,
+      "minAppVersionCode": 0,
+      "releases": {}
     }
   },
   "web": {
