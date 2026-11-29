@@ -1321,6 +1321,7 @@ export class PlayoutEngine extends EventEmitter {
       currentPlan: this.currentPlan,
       uptimeSeconds: Math.round((Date.now() - this.startedAt) / 1000),
       sampleClock: this.mixer.framesMixed,
+      maxOverlap: this.maxCrossfadeSeconds,
       studio: this.studio.state(this.manual),
     };
   }

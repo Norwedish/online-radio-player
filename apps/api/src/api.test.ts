@@ -89,6 +89,7 @@ const fakeState = (): PlayoutState => ({
   currentPlan: { planId: null, date: null, hour: null },
   uptimeSeconds: 5,
   sampleClock: 0,
+  maxOverlap: 6,
   studio: { manual: false, players: [], carts: [] },
 });
 

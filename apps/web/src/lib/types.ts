@@ -80,6 +80,8 @@ export interface QueueItem {
   artworkUrl: string | null;
   /** File time where playback starts (seconds). */
   cueIn?: number;
+  /** Fade-out at the end (seconds); also the autocue crossfade length. */
+  fadeOut?: number;
   /** Seconds after cue-in where the intro ends / the outro starts (null = not marked). */
   intro?: number | null;
   outro?: number | null;
@@ -174,6 +176,8 @@ export interface PlayoutState {
   boundaryLog: BoundaryEntry[];
   currentPlan: { planId: number | null; date: string | null; hour: number | null };
   uptimeSeconds: number;
+  /** Longest autocue crossfade overlap (seconds); absent from older workers. */
+  maxOverlap?: number;
   /** Absent while talking to an older worker. */
   studio?: StudioState;
 }

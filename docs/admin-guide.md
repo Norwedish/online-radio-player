@@ -126,8 +126,11 @@ end and blinks red/yellow in the last 15 s, like the players:
 
 - Transport: **Skip**, **Pause/Resume**, **Stop/Start automation**, **Replay last**.
 - Keyboard: **Space** pause/resume, **→** skip, **R** replay last (not while typing in a field).
-- Queue: drag to reorder, remove, _Jump_ (▶) to an item, 🎧 pre-listen, or **A**/**B** to take the
-  item out of the queue and load it into a player. Add tracks from the library drawer.
+- Queue: each row shows the **planned** start (from the schedule) and the **estimated** start
+  (HH:MM:SS, calculated from what is actually playing, so it moves when a track starts early or
+  late), then the artist – title. Drag to reorder, remove, _Jump_ (▶) to an item, 🎧 pre-listen, or
+  **A**/**B** to take the item out of the queue and load it into a player. Add tracks from the
+  library drawer.
 - **Voice-over**: plays a short file over the music with ducking.
 
 **Players A and B** (manual operation):

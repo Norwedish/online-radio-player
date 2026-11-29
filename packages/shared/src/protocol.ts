@@ -125,6 +125,8 @@ export interface PlayoutState {
   currentPlan: { planId: number | null; date: string | null; hour: number | null };
   uptimeSeconds: number;
   sampleClock: number;
+  /** Longest autocue crossfade overlap in seconds (for the queue's start estimates). */
+  maxOverlap: number;
   studio: StudioState;
 }
 

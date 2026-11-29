@@ -2,7 +2,7 @@
  * Automation side of the studio: what automation has on air, its transport,
  * and the queue (reorder, jump, remove, or pull an item into a studio player).
  */
-import { useState, type DragEvent } from "react";
+import { useMemo, useState, type DragEvent } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -18,8 +18,9 @@ import {
   Trash2,
 } from "lucide-react";
 import { clock, mmss, trackLine } from "../../lib/format";
+import { estimateQueueStarts } from "../../lib/queue-estimate";
 import type { PlayoutState, QueueItem, StudioPlayerId } from "../../lib/types";
-import { KindBadge, NowPlayingCard, command } from "../console";
+import { KindBadge, NowPlayingCard, command, useTicker } from "../console";
 import { Badge, Button, ConfirmButton, Empty, Panel, cx } from "../ui";
 import { droppedMedia, droppedQueueUid, isMediaDrag, startQueueDrag } from "./drag";
 
@@ -105,6 +106,7 @@ export function AutomationPanel({
 
 function QueueRow({
   item,
+  estimatedStart,
   index,
   total,
   controls,
@@ -113,6 +115,8 @@ function QueueRow({
   onPreview,
 }: {
   item: QueueItem;
+  /** Wall-clock start if the current track and the queue play out unchanged. */
+  estimatedStart: number | null;
   index: number;
   total: number;
   controls: boolean;
@@ -156,8 +160,18 @@ function QueueRow({
           aria-hidden
         />
       ) : null}
-      <span className="w-12 shrink-0 font-display tnum text-faint">
-        {item.plannedStart ? clock(item.plannedStart, undefined, false) : ""}
+      <span
+        className="w-14 shrink-0 font-display tnum text-faint"
+        title={item.plannedStart ? "Planned start (from the schedule)" : undefined}
+      >
+        {item.plannedStart ? clock(item.plannedStart) : ""}
+      </span>
+      <span
+        className="w-14 shrink-0 font-display tnum text-muted"
+        title="Estimated start (from what is actually playing)"
+        aria-label={estimatedStart ? `Estimated start ${clock(estimatedStart)}` : undefined}
+      >
+        {estimatedStart ? clock(estimatedStart) : ""}
       </span>
       <span className="min-w-0 flex-1 truncate">{trackLine(item)}</span>
       <KindBadge kind={item.kind} source={item.source} />
@@ -269,6 +283,27 @@ export function QueuePanel({
 }) {
   const [endOver, setEndOver] = useState(false);
   const queue = state?.queue ?? [];
+  const now = useTicker(1000);
+  const np = state?.nowPlaying ?? null;
+  const paused = Boolean(state?.paused);
+  // Anchor the position to the moment this now-playing object arrived, so the
+  // estimate does not depend on the PC clock matching the station's.
+  const anchor = useMemo(() => (np ? { position: np.position, at: Date.now() } : null), [np]);
+  const playhead = np
+    ? paused
+      ? np.position
+      : Math.min(
+          np.duration,
+          (anchor?.position ?? np.position) + (now - (anchor?.at ?? now)) / 1000,
+        )
+    : 0;
+  const starts = estimateQueueStarts(
+    queue,
+    now + (np ? Math.max(0, np.duration - playhead) * 1000 : 0),
+    np,
+    state?.maxOverlap ?? 6,
+    now,
+  );
   /** Inserts a dropped library track; false when the drop was something else. */
   const insertDropped = (e: DragEvent, position: number | "end") => {
     const dropped = droppedMedia(e);
@@ -314,28 +349,41 @@ export function QueuePanel({
             </Empty>
           </div>
         ) : (
-          <ol>
-            {queue.slice(0, 60).map((item, i) => (
-              <QueueRow
-                key={item.uid}
-                item={item}
-                index={i}
-                total={queue.length}
-                controls={controls}
-                loadable={loadable}
-                onPreview={() => onPreview(item)}
-                onDrop={(e) => {
-                  setEndOver(false);
-                  if (insertDropped(e, i)) return;
-                  // Reorder: the dragged queue item (locked items stay where they are).
-                  const uid = droppedQueueUid(e);
-                  const dragged = queue.find((q) => q.uid === uid);
-                  if (dragged && !dragged.locked && uid !== item.uid)
-                    void command("/api/playout/queue/move", { uid, toIndex: i });
-                }}
-              />
-            ))}
-          </ol>
+          <>
+            <div className="flex items-center gap-2 border-b border-line px-2 py-1 text-[11px] uppercase tracking-wider text-faint">
+              {controls ? <span className="size-4 shrink-0" aria-hidden /> : null}
+              <span className="w-14 shrink-0" title="Start from the schedule">
+                Planned
+              </span>
+              <span className="w-14 shrink-0" title="Estimated from actual playback">
+                Est.
+              </span>
+              <span className="min-w-0 flex-1">Track</span>
+            </div>
+            <ol>
+              {queue.slice(0, 60).map((item, i) => (
+                <QueueRow
+                  key={item.uid}
+                  item={item}
+                  estimatedStart={starts[i] ?? null}
+                  index={i}
+                  total={queue.length}
+                  controls={controls}
+                  loadable={loadable}
+                  onPreview={() => onPreview(item)}
+                  onDrop={(e) => {
+                    setEndOver(false);
+                    if (insertDropped(e, i)) return;
+                    // Reorder: the dragged queue item (locked items stay where they are).
+                    const uid = droppedQueueUid(e);
+                    const dragged = queue.find((q) => q.uid === uid);
+                    if (dragged && !dragged.locked && uid !== item.uid)
+                      void command("/api/playout/queue/move", { uid, toIndex: i });
+                  }}
+                />
+              ))}
+            </ol>
+          </>
         )}
         {endOver ? (
           <p className="m-2 rounded border-2 border-dashed border-tally px-3 py-2 text-center text-sm text-tally">
