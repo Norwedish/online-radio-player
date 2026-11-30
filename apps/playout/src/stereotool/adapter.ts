@@ -49,6 +49,10 @@ export interface StereoToolOptions {
   alert: (a: WorkerAlert) => void;
   /** No output for this long while fed → treat as hung and restart. */
   stallMs?: number;
+  /** Plugin mode: how long the host may take to load library + preset (default 30 s). */
+  startupMs?: number;
+  /** After giving up, try again this often (default 5 min) instead of staying bypassed. */
+  recoverMs?: number;
   /** Max audio buffered in Stereo Tool's stdin before input is dropped. */
   maxBufferSeconds?: number;
   /** Plugin mode: the host script (defaults to apps/playout/bin/stereotool-host.mjs). */
@@ -81,6 +85,12 @@ export interface PluginInfo {
 /** Library chatter (ALSA/JACK probing, realtime priority) that is not an error. */
 const NOISE =
   /^(ALSA lib |Cannot connect to server|jack server|JackShm|Jack: |Warning: Cannot set realtime|Cannot lock down|Wai(t)?ning for instance \d+ to enter)/;
+
+/**
+ * A gap this long between two mixer blocks means the worker itself was frozen
+ * (swapping, GC, blocked I/O): Stereo Tool's missing output is then not its fault.
+ */
+const WORKER_FREEZE_MS = 1000;
 
 export const DEFAULT_HOST_SCRIPT = fileURLToPath(
   new URL("../../bin/stereotool-host.mjs", import.meta.url),
@@ -131,7 +141,12 @@ export class ProcessStereoTool implements StereoToolAdapter {
   private startedAt = 0;
   private lastOutputAt = 0;
   private restartTimer: NodeJS.Timeout | null = null;
+  private recoverTimer: NodeJS.Timeout | null = null;
   private gaveUp = false;
+  /** When the mixer last fed us (0 = not yet), to tell a frozen worker from a hung process. */
+  private lastWriteAt = 0;
+  /** A kill was sent; waiting for the process to close. */
+  private killing = false;
   private droppedBytes = 0;
   restarts = 0;
   error: string | null = null;
@@ -195,6 +210,7 @@ export class ProcessStereoTool implements StereoToolAdapter {
         : {}),
     });
     this.proc = proc;
+    this.killing = false;
     this.startedAt = Date.now();
     this.lastOutputAt = this.startedAt;
     this.ready = !plugin;
@@ -305,6 +321,7 @@ export class ProcessStereoTool implements StereoToolAdapter {
 
   private giveUp(type: string): void {
     this.gaveUp = true;
+    const recoverMs = this.opts.recoverMs ?? 300_000;
     this.opts.alert({
       type,
       severity: "critical",
@@ -313,6 +330,20 @@ export class ProcessStereoTool implements StereoToolAdapter {
         : `Stereo Tool unavailable (${this.error}); output is silent`,
       details: { mode: this.mode, restarts: this.restarts },
     });
+    // A crash loop can be temporary (memory pressure, a stuck host): keep trying now and then
+    // rather than staying unprocessed until someone restarts the worker.
+    if (type !== "stereotool_failed" || this.stopped) return;
+    this.opts.log(
+      `stereotool: giving up for now; trying again in ${Math.round(recoverMs / 1000)} s`,
+    );
+    this.recoverTimer = setTimeout(() => {
+      this.recoverTimer = null;
+      if (this.stopped) return;
+      this.gaveUp = false;
+      this.failures = 0;
+      this.restarts += 1;
+      this.spawnProcess();
+    }, recoverMs);
   }
 
   private emit(pcm: Buffer): void {
@@ -327,10 +358,25 @@ export class ProcessStereoTool implements StereoToolAdapter {
       return;
     }
     const now = Date.now();
+    // The worker was frozen and fed nothing: restart the stall clock instead of blaming Stereo Tool.
+    if (this.lastWriteAt && now - this.lastWriteAt > WORKER_FREEZE_MS) this.lastOutputAt = now;
+    this.lastWriteAt = now;
+    if (this.killing) {
+      if (this.config.bypassOnFailure) this.emit(pcm);
+      return;
+    }
     const stallMs = this.opts.stallMs ?? 5000;
-    if (now - this.lastOutputAt > stallMs && now - this.startedAt > stallMs) {
-      this.error = `no output for ${Math.round((now - this.lastOutputAt) / 1000)} s`;
+    const startupMs = this.opts.startupMs ?? 30_000;
+    // Still loading (no audio sent yet, so no output expected): only a startup timeout applies.
+    const hung = this.ready
+      ? now - this.lastOutputAt > stallMs && now - this.startedAt > stallMs
+      : now - this.startedAt > startupMs;
+    if (hung) {
+      this.error = this.ready
+        ? `no output for ${Math.round((now - this.lastOutputAt) / 1000)} s`
+        : `not ready after ${Math.round((now - this.startedAt) / 1000)} s`;
       this.opts.log(`stereotool stalled (${this.error}); killing`);
+      this.killing = true;
       proc.kill("SIGKILL");
       if (this.config.bypassOnFailure) this.emit(pcm);
       return;
@@ -393,6 +439,8 @@ export class ProcessStereoTool implements StereoToolAdapter {
     this.stopped = true;
     if (this.restartTimer) clearTimeout(this.restartTimer);
     this.restartTimer = null;
+    if (this.recoverTimer) clearTimeout(this.recoverTimer);
+    this.recoverTimer = null;
     const proc = this.proc;
     this.proc = null;
     if (!proc) return Promise.resolve();

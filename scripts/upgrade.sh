@@ -40,5 +40,11 @@ echo "→ restart (API first; the playout worker last so audio is interrupted fo
 systemctl restart "radio-api$SUFFIX"
 systemctl reload-or-restart "radio-icecast$SUFFIX"
 systemctl restart "radio-playout$SUFFIX"
+# The API can take ~20 s to come up on a small container: wait for it, then give the
+# encoders a few seconds to reconnect before the smoke test.
+for _ in $(seq 1 90); do
+  curl -fsS -o /dev/null "http://127.0.0.1:$API_PORT/api/health" 2>/dev/null && break
+  sleep 1
+done
 sleep 5
 API_URL="http://127.0.0.1:$API_PORT" ICECAST_URL="http://127.0.0.1:$ICE" WEB_URL="http://127.0.0.1" "$APP/scripts/smoke-test.sh"

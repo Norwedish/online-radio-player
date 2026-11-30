@@ -172,6 +172,71 @@ describe("Stereo Tool adapter (M5.1 / M5.6)", () => {
     expect(h.alerts[0]?.type).toBe("stereotool_bypass");
     await st.stop();
   });
+
+  it("does not blame Stereo Tool when the worker itself was frozen", async () => {
+    const h = harness();
+    const st = new ProcessStereoTool(
+      stConfig(),
+      { ...h.opts, stallMs: 300 },
+      "stdio-pcm",
+      process.execPath,
+      ["-e", "process.stdin.resume(); setInterval(() => {}, 1000)"],
+    );
+    await st.start();
+    st.writePcm(block(1));
+    // No mixer blocks for 1.2 s (a frozen worker), then audio again.
+    await sleep(1200);
+    st.writePcm(block(2));
+    await sleep(100);
+    st.writePcm(block(3));
+    expect(st.restarts).toBe(0);
+    expect(st.running).toBe(true);
+    await st.stop();
+  });
+
+  it("gives a loading plugin host its startup time, then kills it if it never gets ready", async () => {
+    const h = harness();
+    const logs: string[] = [];
+    const st = new ProcessStereoTool(
+      stConfig({ library: process.execPath }),
+      { ...h.opts, log: (m) => logs.push(m), stallMs: 200, startupMs: 900 },
+      "plugin",
+      process.execPath,
+      ["-e", "process.stdin.resume(); setInterval(() => {}, 1000)"],
+    );
+    st.onOutput((c) => h.out.push(c));
+    await st.start();
+    for (let i = 0; i < 25; i += 1) {
+      st.writePcm(block(1));
+      await sleep(20);
+    }
+    // 500 ms in: past the stall time but still loading, so no restart; audio is bypassed.
+    expect(st.restarts).toBe(0);
+    expect(h.bytes()).toBe(25 * 3840);
+    for (let i = 0; i < 40 && st.restarts === 0; i += 1) {
+      st.writePcm(block(1));
+      await sleep(30);
+    }
+    expect(logs.some((l) => /not ready after/.test(l))).toBe(true);
+    expect(logs.filter((l) => /stalled/.test(l))).toHaveLength(1); // killed once, not per block
+    await st.stop();
+  });
+
+  it("tries again a while after giving up", async () => {
+    const h = harness();
+    const st = new ProcessStereoTool(
+      stConfig(),
+      { ...h.opts, recoverMs: 300 },
+      "stdio-pcm",
+      process.execPath,
+      ["-e", "process.exit(3)"],
+    );
+    await st.start();
+    await until(() => st.exhausted, 8000);
+    await until(() => st.restarts > 2, 3000);
+    expect(st.restarts).toBeGreaterThan(2);
+    await st.stop();
+  }, 15_000);
 });
 
 /** Builds the fake libStereoTool with the system C compiler, or null when there is none. */
