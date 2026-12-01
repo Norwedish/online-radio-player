@@ -218,6 +218,22 @@ export async function operationsRoutes(app: FastifyInstance, ctx: AppContext): P
   );
 
   app.post(
+    "/api/alerts/:id/resolve",
+    {
+      preHandler: guard("alerts:ack"),
+      config: { summary: "Resolve by hand (optional note)", tags: ["alerts"] },
+    },
+    async (req) => {
+      const { id } = parse(idParam, req.params);
+      const { note } = parse(z.object({ note: z.string().max(500).optional() }), req.body ?? {});
+      const alert = ctx.alerts.resolveOne(id);
+      if (!alert) throw notFound("alert");
+      audit(ctx, req, "alert.resolve", "alert", id, note ? { note } : undefined);
+      return { alert };
+    },
+  );
+
+  app.post(
     "/api/alerts/test",
     {
       preHandler: guard("settings:manage"),

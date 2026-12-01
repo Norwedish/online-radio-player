@@ -672,6 +672,21 @@ describe("studio players + manual mode", () => {
   });
 });
 
+describe("alerts resolve (app S5)", () => {
+  it("resolves one alert with an audited note; DJs may not, unknown ids are 404", async () => {
+    const alert = ctx.repos.alerts.create({ type: "s5_test", severity: "warning", message: "x" });
+    expect((await as(dj, "POST", `/api/alerts/${alert.id}/resolve`, {})).statusCode).toBe(403);
+    const res = await as(operator, "POST", `/api/alerts/${alert.id}/resolve`, { note: "fixed it" });
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json().alert.resolved_at).toBeTruthy();
+    const audits = ctx.repos.audit.list({ action: "alert.resolve" }).items;
+    expect(audits.some((a) => a.username === "op1" && JSON.stringify(a).includes("fixed it"))).toBe(
+      true,
+    );
+    expect((await as(operator, "POST", "/api/alerts/999999/resolve", {})).statusCode).toBe(404);
+  });
+});
+
 describe("requests (M6.4/M11.3)", () => {
   it("moderates, filters profanity, enforces cooldown, blacklist and inserts approved requests", async () => {
     const m = ctx.repos.media.upsert({

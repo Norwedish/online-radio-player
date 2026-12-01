@@ -141,6 +141,29 @@ describe("alerts (M12.1)", () => {
     ).toBeTruthy();
   });
 
+  it("resolves one alert by hand, announces its id and re-arms the type", async () => {
+    const { svc, events } = setup(300);
+    const row = await svc.raise({ type: "stream_lag", severity: "warning", message: "lag" });
+    expect(
+      await svc.raise({ type: "stream_lag", severity: "warning", message: "again" }),
+    ).toBeNull();
+    expect(svc.resolveOne(row!.id)?.resolved_at).toBeTruthy();
+    expect(events).toContainEqual(
+      expect.objectContaining({
+        type: "alerts:resolved",
+        data: { id: row!.id, type: "stream_lag" },
+      }),
+    );
+    // Resolving twice publishes nothing new; unknown ids are undefined.
+    const count = events.length;
+    expect(svc.resolveOne(row!.id)).toBeTruthy();
+    expect(events).toHaveLength(count);
+    expect(svc.resolveOne(999_999)).toBeUndefined();
+    expect(
+      await svc.raise({ type: "stream_lag", severity: "warning", message: "back" }),
+    ).toBeTruthy();
+  });
+
   it("lets duplicates through again after the dedupe window", async () => {
     const { svc } = setup(0);
     expect(await svc.raise({ type: "silence", severity: "error", message: "1" })).toBeTruthy();

@@ -64,6 +64,20 @@ export class AlertService {
     this.last.delete(type);
   }
 
+  /**
+   * Resolves one alert by hand (app S5). `alerts:resolved` carries its id as well as the type;
+   * once no alert of that type is open, a recurrence alerts again without waiting for dedupe.
+   */
+  resolveOne(id: number): AlertRow | undefined {
+    const row = this.repos.alerts.get(id);
+    if (!row) return undefined;
+    if (this.repos.alerts.resolve(id)) {
+      this.bus.publish("alerts", "alerts:resolved", { id, type: row.type });
+      if (!this.repos.alerts.latestOpen(row.type)) this.last.delete(row.type);
+    }
+    return this.repos.alerts.get(id);
+  }
+
   private syslog(row: AlertRow): void {
     const line = JSON.stringify({
       tag: this.config.alerts.syslogTag,

@@ -259,6 +259,17 @@ export class AlertRepository {
     );
   }
 
+  /** Resolves one alert by hand; false when it is unknown or already resolved. */
+  resolve(id: number): boolean {
+    return (
+      this.db
+        .prepare(
+          "UPDATE alerts SET resolved_at = ? WHERE id = ? AND station_id = ? AND resolved_at IS NULL",
+        )
+        .run(nowIso(), id, this.stationId).changes > 0
+    );
+  }
+
   resolveType(type: string): number {
     return this.db
       .prepare(

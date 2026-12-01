@@ -67,6 +67,16 @@ describe("alerts", () => {
     expect(repos.alerts.latestOpen("disk")).toBeUndefined();
     expect(repos.alerts.countActive()).toBe(0);
   });
+
+  it("resolves a single alert by id, once", () => {
+    const a = repos.alerts.create({ type: "encoder", severity: "error", message: "down" });
+    const b = repos.alerts.create({ type: "encoder2", severity: "error", message: "down" });
+    expect(repos.alerts.resolve(a.id)).toBe(true);
+    expect(repos.alerts.resolve(a.id)).toBe(false);
+    expect(repos.alerts.resolve(999_999)).toBe(false);
+    expect(repos.alerts.get(a.id)?.resolved_at).toBeTruthy();
+    expect(repos.alerts.get(b.id)?.resolved_at).toBeNull();
+  });
 });
 
 describe("requests", () => {
