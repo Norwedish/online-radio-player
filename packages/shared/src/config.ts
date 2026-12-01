@@ -474,6 +474,7 @@ const APP_TOKEN_DEFAULTS = {
   maxDevicesPerUser: 10,
   minAppVersionCode: 0,
   releases: {},
+  lanDiscovery: { enabled: false },
 };
 /** One published app build, served by GET /api/app/version for the app's update check. */
 const appReleaseSchema = z
@@ -516,6 +517,25 @@ const appTokensSchema = z
       .strict()
       .default({})
       .describe("Latest app builds per update channel, for the app's update check"),
+    lanDiscovery: z
+      .object({
+        enabled: z
+          .boolean()
+          .default(false)
+          .describe(
+            "Announce this server on the local network (mDNS _norweradio._tcp) for the app's Find on LAN",
+          ),
+        url: z
+          .string()
+          .regex(/^https:\/\/[\w.-]+(:\d{1,5})?\/?$/)
+          .optional()
+          .describe(
+            "HTTPS address the app should connect to; defaults to https://<station.domain>",
+          ),
+      })
+      .strict()
+      .default({ enabled: false })
+      .describe("Local-network announcement only: mDNS never leaves the LAN"),
   })
   .strict()
   .default(APP_TOKEN_DEFAULTS);

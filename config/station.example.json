@@ -188,7 +188,8 @@
       "pairingCodeMinutes": 10,
       "maxDevicesPerUser": 10,
       "minAppVersionCode": 0,
-      "releases": {}
+      "releases": {},
+      "lanDiscovery": { "enabled": false }
     }
   },
   "web": {

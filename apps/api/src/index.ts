@@ -7,6 +7,7 @@ import { loadRuntimeConfig, PROJECT_VERSION } from "@radio/shared";
 import { createContext } from "./context.js";
 import { startJobs } from "./jobs.js";
 import { buildServer } from "./server.js";
+import { LanDiscovery, lanAnnouncement } from "./services/lan-discovery.js";
 
 async function main(): Promise<void> {
   const config = loadRuntimeConfig();
@@ -30,9 +31,12 @@ async function main(): Promise<void> {
   const stopJobs = startJobs(ctx, { backups: process.env.BACKUP_TIMER === "api" });
   await app.listen({ port: config.apiPort, host: config.apiHost });
   ctx.log(`radio-api listening on http://${config.apiHost}:${config.apiPort}`);
+  const lan = new LanDiscovery(lanAnnouncement(config), ctx.log);
+  lan.start();
   const shutdown = async (signal: string) => {
     ctx.log(`received ${signal}, shutting down`);
     stopJobs();
+    await lan.stop().catch(() => {});
     await app.close().catch(() => {});
     await ctx.close().catch(() => {});
     process.exit(0);

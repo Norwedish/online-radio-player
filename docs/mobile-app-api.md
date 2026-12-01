@@ -247,9 +247,18 @@ Every error has the shape `{ "error": { "code": "…", "message": "…" } }`.
       "notesUrl": "https://github.com/…/releases/tag/v1.0.1",
       "publishedAt": "2026-12-01T10:00:00Z"
     }
-  }
+  },
+  "lanDiscovery": { "enabled": false, "url": "https://radio.example.com" }
 }
 ```
+
+`lanDiscovery` (off by default) lets the app's **Find on LAN** list this station. When enabled,
+the API announces `_norweradio._tcp` over mDNS/DNS-SD with the station name and a TXT record
+`server=<url>`; `url` defaults to `https://<station.domain>`. The app connects only to that HTTPS
+address, never to the LAN IP, so certificates stay valid. mDNS is link-local multicast (UDP 5353):
+routers don't forward it, so nothing is announced beyond the local network, and anyone on that
+network sees only the name and the public address (pairing still needs a code or a login). In
+Docker the API needs host networking for the announcement to reach the LAN.
 
 `releases.stable` / `releases.beta` feed the app's update check, `GET /api/app/version?channel=stable`
 (no auth):

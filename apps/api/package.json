@@ -19,6 +19,7 @@
     "@radio/core": "workspace:*",
     "@radio/db": "workspace:*",
     "@radio/shared": "workspace:*",
+    "bonjour-service": "^1.4.4",
     "chokidar": "^6.0.0",
     "fastify": "^5.12.8",
     "luxon": "^3.7.2",
