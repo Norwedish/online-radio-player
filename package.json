@@ -63,7 +63,8 @@
   },
   "pnpm": {
     "overrides": {
-      "@esbuild-kit/core-utils>esbuild": "^0.25.0"
+      "@esbuild-kit/core-utils>esbuild": "^0.25.0",
+      "cross-spawn": "^7.1.0"
     },
     "auditConfig": {
       "ignoreGhsas": [
