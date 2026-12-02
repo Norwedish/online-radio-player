@@ -57,6 +57,23 @@ export function guard(permission?: Permission, apiScope?: string) {
   };
 }
 
+/** preHandler: require a logged-in user with any of `permissions` (or an API key with `scope`). */
+export function guardAny(permissions: Permission[], apiScope?: string) {
+  return async (req: FastifyRequest) => {
+    if (req.auth.user) {
+      if (permissions.length > 0 && !permissions.some((p) => can(req.auth.user!.role, p)))
+        throw new HttpError(
+          403,
+          "forbidden",
+          `role ${req.auth.user.role} lacks ${permissions.join(" or ")}`,
+        );
+      return;
+    }
+    if (apiScope && req.auth.apiKey?.scopes.includes(apiScope)) return;
+    throw new HttpError(401, "unauthorized", "login required");
+  };
+}
+
 export function actor(req: FastifyRequest): { userId: number | null; ip: string } {
   return { userId: req.auth.user?.id ?? null, ip: req.ip };
 }

@@ -5,7 +5,7 @@ import { z } from "zod";
 import { randomToken } from "@radio/db";
 import { can, studioPlayerIdSchema, type CommandType, type QueueItem } from "@radio/shared";
 import type { AppContext } from "../context.js";
-import { HttpError, audit, guard, idParam, notFound, parse } from "../http.js";
+import { HttpError, audit, guard, guardAny, idParam, notFound, parse } from "../http.js";
 import { mediaQueueItem } from "../services/queue-items.js";
 
 const controlLimit = { rateLimit: { max: 120, timeWindow: "1 minute" } };
@@ -454,7 +454,8 @@ export async function playoutRoutes(app: FastifyInstance, ctx: AppContext): Prom
   app.post(
     "/api/live/stop",
     {
-      preHandler: guard("live:broadcast"),
+      // S18: a DJ ends their own session; operators (live:manage) may end anyone's.
+      preHandler: guardAny(["live:broadcast", "live:manage"]),
       config: { summary: "Stop the live session", tags: ["live"] },
     },
     async (req) => {

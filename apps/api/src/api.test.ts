@@ -687,6 +687,23 @@ describe("alerts resolve (app S5)", () => {
   });
 });
 
+describe("live stop guard (S18)", () => {
+  it("lets an operator (live:manage, no live:broadcast) end a DJ's session", async () => {
+    commands.length = 0;
+    const start = await as(dj, "POST", "/api/live/start", {});
+    expect(start.statusCode, start.body).toBe(200);
+    const stop = await as(operator, "POST", "/api/live/stop");
+    expect(stop.statusCode, stop.body).toBe(200);
+    expect(commands.some((c) => c.type === "live:stop")).toBe(true);
+  });
+
+  it("still lets the DJ stop their own session", async () => {
+    await as(dj, "POST", "/api/live/start", {});
+    const stop = await as(dj, "POST", "/api/live/stop");
+    expect(stop.statusCode, stop.body).toBe(200);
+  });
+});
+
 describe("requests (M6.4/M11.3)", () => {
   it("moderates, filters profanity, enforces cooldown, blacklist and inserts approved requests", async () => {
     const m = ctx.repos.media.upsert({
