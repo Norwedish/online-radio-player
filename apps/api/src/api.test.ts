@@ -897,6 +897,31 @@ describe("media upload (M2.6)", () => {
     expect(exe.statusCode).toBe(415);
     const art = await app.inject({ url: `/api/media/${res.json().media.id}/artwork` });
     expect(art.headers["content-type"]).toMatch(/svg/);
+
+    // S9: waveform peaks for the cue editor, validated, cached and guarded.
+    const id = res.json().media.id;
+    const wave = await app.inject({
+      url: `/api/media/${id}/waveform?points=200`,
+      headers: { cookie: operator.cookie },
+    });
+    expect(wave.statusCode, wave.body).toBe(200);
+    const w = wave.json();
+    expect(w).toMatchObject({ mediaId: id, points: 200, rate: 8000 });
+    expect(w.peaks).toHaveLength(400);
+    expect(w.duration).toBeGreaterThan(1.5);
+    // A 0.1-amplitude tone peaks around ±13 of 127.
+    expect(Math.max(...w.peaks)).toBeGreaterThan(5);
+    const again = await app.inject({
+      url: `/api/media/${id}/waveform?points=200`,
+      headers: { cookie: operator.cookie },
+    });
+    expect(again.json().peaks).toEqual(w.peaks);
+    const tooMany = await app.inject({
+      url: `/api/media/${id}/waveform?points=99999`,
+      headers: { cookie: operator.cookie },
+    });
+    expect(tooMany.statusCode).toBe(400);
+    expect((await app.inject({ url: `/api/media/${id}/waveform` })).statusCode).toBe(401);
   });
 });
 

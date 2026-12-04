@@ -22,6 +22,12 @@ import { analyzeMedia, recomputeAllAutocue, recomputeAutocue } from "../services
 import { applySuggestion, suggestForMedia } from "../services/media/metadata-lookup.js";
 import { saveArtwork } from "../services/media/probe.js";
 import {
+  WAVEFORM_DEFAULT_POINTS,
+  WAVEFORM_MAX_POINTS,
+  WAVEFORM_MIN_POINTS,
+  waveformFor,
+} from "../services/media/waveform.js";
+import {
   importFile,
   isScanRunning,
   mediaRoots,
@@ -473,6 +479,42 @@ export async function libraryRoutes(app: FastifyInstance, ctx: AppContext): Prom
       }
       reply.header("content-length", String(size));
       return reply.send(createReadStream(media.path));
+    },
+  );
+
+  app.get(
+    "/api/media/:id/waveform",
+    {
+      preHandler: guard("media:view"),
+      config: {
+        summary: "Waveform peaks for the cue editor (int8 min/max pairs, cached)",
+        tags: ["media"],
+      },
+    },
+    async (req, reply) => {
+      const { id } = parse(idParam, req.params);
+      const { points } = parse(
+        z.object({
+          points: z.coerce
+            .number()
+            .int()
+            .min(WAVEFORM_MIN_POINTS)
+            .max(WAVEFORM_MAX_POINTS)
+            .default(WAVEFORM_DEFAULT_POINTS),
+        }),
+        req.query,
+      );
+      const media = repos.media.get(id);
+      if (!media || !existsSync(media.path)) throw notFound("media file");
+      let waveform;
+      try {
+        waveform = await waveformFor(ctx.config.media.artworkDir, media, points);
+      } catch (e) {
+        req.log.warn({ err: e, id }, "waveform failed");
+        throw new HttpError(422, "undecodable", "The audio file could not be decoded");
+      }
+      reply.header("cache-control", "private, max-age=86400");
+      return { mediaId: id, ...waveform };
     },
   );
 
