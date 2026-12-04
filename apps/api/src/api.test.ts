@@ -704,6 +704,44 @@ describe("live stop guard (S18)", () => {
   });
 });
 
+describe("schedule changes announce plans:changed (S4)", () => {
+  it("publishes the hour for override edits and validates before writing", async () => {
+    const seen: { type: string; data: unknown }[] = [];
+    const off = ctx.bus.subscribe((m) => seen.push({ type: m.type, data: m.data }));
+    try {
+      const dated = await as(operator, "PATCH", "/api/schedule/14", {
+        date: "2030-01-02",
+        override: { locked: true, note: "special" },
+      });
+      expect(dated.statusCode, dated.body).toBe(200);
+      expect(seen.filter((m) => m.type === "plans:changed").map((m) => m.data)).toContainEqual({
+        date: "2030-01-02",
+        hours: [14],
+      });
+
+      const everyDay = await as(operator, "PATCH", "/api/schedule/15", {
+        override: { live: true },
+      });
+      expect(everyDay.statusCode, everyDay.body).toBe(200);
+      expect(
+        seen.some((m) => (m.data as { everyDay?: boolean; hours?: number[] }).everyDay === true),
+      ).toBe(true);
+      await as(operator, "PATCH", "/api/schedule/15", { override: null });
+
+      // An unknown override playlist is refused before the slot is touched.
+      const before = ctx.repos.schedule.slots().find((s) => s.hour === 16)?.enabled;
+      const bad = await as(operator, "PATCH", "/api/schedule/16", {
+        slotEnabled: !before,
+        override: { playlistName: "No Such Playlist" },
+      });
+      expect(bad.statusCode).toBe(404);
+      expect(ctx.repos.schedule.slots().find((s) => s.hour === 16)?.enabled).toBe(before);
+    } finally {
+      off();
+    }
+  });
+});
+
 describe("requests (M6.4/M11.3)", () => {
   it("moderates, filters profanity, enforces cooldown, blacklist and inserts approved requests", async () => {
     const m = ctx.repos.media.upsert({

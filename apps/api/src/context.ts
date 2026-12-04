@@ -22,6 +22,7 @@ import { Metrics } from "./services/metrics.js";
 import { RequestService } from "./services/requests.js";
 import { SettingsService } from "./services/settings.js";
 import { StationSync } from "./services/station-sync.js";
+import { plansChangedPayloads } from "./services/plans-changed.js";
 import { WorkerClient } from "./worker-client.js";
 
 export interface AppContext {
@@ -89,9 +90,11 @@ export async function createContext(
   );
   const alerts = new AlertService(repos, config, bus, mailer, metrics, options.fetchImpl);
   const raise = (a: Parameters<AlertService["raise"]>[0]) => void alerts.raise(a);
-  const generator = new GeneratorService(repos, config, raise, () => {
+  const generator = new GeneratorService(repos, config, raise, (changes) => {
     if (worker.connected) void worker.send("queue:reload").catch(() => {});
-    bus.publish("playout", "plans:changed", {});
+    // S4: say which hours changed, one message per station-local date.
+    for (const payload of plansChangedPayloads(changes))
+      bus.publish("playout", "plans:changed", payload);
   });
   const generatorScheduler = new GeneratorScheduler(generator, repos, log);
   const settings = new SettingsService(repos, worker);
