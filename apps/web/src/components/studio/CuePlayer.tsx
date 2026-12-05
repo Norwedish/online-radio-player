@@ -318,12 +318,7 @@ export function CuePlayer({
               </span>
             </div>
             <div className="mt-2">
-              <VuBar
-                label="Level"
-                peak={Math.max(levels[0].peak, levels[1].peak)}
-                rms={Math.max(levels[0].rms, levels[1].rms)}
-                ch={levels}
-              />
+              <VuBar label="Level" peak={Math.max(levels[0].peak, levels[1].peak)} ch={levels} />
             </div>
             {controls ? (
               <div className="mt-3 flex flex-wrap gap-2">

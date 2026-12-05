@@ -298,17 +298,11 @@ function MixerPanel({ state, controls }: { state: PlayoutState | null; controls:
   return (
     <Panel title="Mixer">
       <div className="flex flex-col gap-2">
-        <VuBar
-          label="Master"
-          peak={meter?.masterPeak ?? -120}
-          rms={meter?.masterRms ?? -120}
-          ch={meter?.masterCh}
-        />
+        <VuBar label="Master" peak={meter?.masterPeak ?? -120} ch={meter?.masterCh} />
         {meter?.processed ? (
           <VuBar
             label={state?.stereotool.bypassed ? "Out (bypass)" : "Stereo Tool"}
             peak={meter.processed.peak}
-            rms={meter.processed.rms}
             ch={meter.processed.ch}
           />
         ) : null}
@@ -319,13 +313,7 @@ function MixerPanel({ state, controls }: { state: PlayoutState | null; controls:
               (b.name !== "emergency" || state?.emergency.active),
           )
           .map((b) => (
-            <VuBar
-              key={b.name}
-              label={BUS_LABEL[b.name] ?? b.name}
-              peak={b.peak}
-              rms={b.rms}
-              ch={b.ch}
-            />
+            <VuBar key={b.name} label={BUS_LABEL[b.name] ?? b.name} peak={b.peak} ch={b.ch} />
           ))}
       </div>
       <div className="mt-4 flex items-center gap-3 text-sm">

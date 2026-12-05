@@ -84,17 +84,11 @@ export default function Dashboard() {
         >
           <NowPlayingCard np={state?.nowPlaying ?? null} paused={state?.paused} />
           <div className="mt-5 grid gap-2">
-            <VuBar
-              label="Master"
-              peak={meter?.masterPeak ?? -120}
-              rms={meter?.masterRms ?? -120}
-              ch={meter?.masterCh}
-            />
+            <VuBar label="Master" peak={meter?.masterPeak ?? -120} ch={meter?.masterCh} />
             {meter?.processed ? (
               <VuBar
                 label={state?.stereotool.bypassed ? "Out (bypass)" : "Stereo Tool"}
                 peak={meter.processed.peak}
-                rms={meter.processed.rms}
                 ch={meter.processed.ch}
               />
             ) : null}

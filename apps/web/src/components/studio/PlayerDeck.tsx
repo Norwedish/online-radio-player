@@ -400,7 +400,6 @@ export function PlayerDeck({
           scaleSide={side === "right" ? "left" : "right"}
           label={`Level ${id}`}
           peak={live?.peak ?? -120}
-          rms={live?.rms ?? -120}
           ch={live?.ch}
         />
       </div>

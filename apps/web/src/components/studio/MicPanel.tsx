@@ -237,7 +237,6 @@ export function MicPanel() {
         <VuBar
           label={muted ? "Muted" : "Mic"}
           peak={muted ? -120 : level.peak}
-          rms={muted ? -120 : level.rms}
           ch={
             muted
               ? [

@@ -103,12 +103,7 @@ export function MonitorPanel() {
       </div>
       {active ? (
         <div className="mt-3">
-          <VuBar
-            label="Monitor"
-            peak={m.peakDb}
-            rms={Math.max(m.levels[0].rms, m.levels[1].rms)}
-            ch={m.levels}
-          />
+          <VuBar label="Monitor" peak={m.peakDb} ch={m.levels} />
         </div>
       ) : null}
       {m.error && m.status !== "playing" ? (

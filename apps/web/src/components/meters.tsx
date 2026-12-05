@@ -38,17 +38,16 @@ function usePeakHold(peak: number): number {
   return held.current.value;
 }
 
-/** One strip: RMS lit, the instantaneous peak and the held peak as single segments. */
-function Strip({ peak, rms, vertical }: { peak: number; rms: number; vertical: boolean }) {
+/** One strip: sample peak (dBFS) lit, the held peak as a single segment above it. */
+function Strip({ peak, vertical }: { peak: number; vertical: boolean }) {
   const held = usePeakHold(peak);
-  const lit = litFor(rms);
-  const peakSeg = litFor(peak) - 1;
+  const lit = litFor(peak);
   const holdSeg = litFor(held) - 1;
   return (
     <div className={cx("flex gap-px", vertical ? "h-full w-2 flex-col-reverse" : "min-h-0 flex-1")}>
       {Array.from({ length: SEGMENTS }, (_, i) => {
         const db = MIN_DB + ((i + 1) / SEGMENTS) * -MIN_DB;
-        const on = i < lit || i === peakSeg || i === holdSeg;
+        const on = i < lit || i === holdSeg;
         return (
           <span
             key={i}
@@ -86,14 +85,13 @@ function Scale({ side }: { side: "left" | "right" }) {
 }
 
 /**
- * Level meter, 1 dB per segment with peak hold. With `ch` (left/right) it shows two strips:
- * L above R, or L left of R when vertical. Without it a single strip from `peak`/`rms`.
- * The number is the louder RMS. Vertical meters fill their parent's height (give it one)
- * and show a dB scale on `scaleSide`.
+ * Digital peak meter (dBFS sample peak), 1 dB per segment with peak hold. With `ch`
+ * (left/right) it shows two strips: L above R, or L left of R when vertical. Without it a
+ * single strip from `peak`. The number is the louder channel's peak in dBFS. Vertical
+ * meters fill their parent's height (give it one) and show a dB scale on `scaleSide`.
  */
 export function VuBar({
   peak,
-  rms,
   ch,
   label,
   vertical = false,
@@ -101,7 +99,6 @@ export function VuBar({
   className,
 }: {
   peak: number;
-  rms: number;
   /** Left and right levels; falls back to a single strip when absent (older worker). */
   ch?: StereoLevels;
   label?: string;
@@ -109,7 +106,7 @@ export function VuBar({
   scaleSide?: "left" | "right";
   className?: string;
 }) {
-  const shown = ch ? Math.max(ch[0].rms, ch[1].rms) : rms;
+  const shown = ch ? Math.max(ch[0].peak, ch[1].peak) : peak;
   const meter = {
     role: "meter",
     "aria-label": label ?? "level",
@@ -117,16 +114,16 @@ export function VuBar({
     "aria-valuemax": 0,
     "aria-valuenow": Math.round(Math.max(MIN_DB, shown)),
     "aria-valuetext": ch
-      ? `left ${dbText(ch[0].rms)} dB, right ${dbText(ch[1].rms)} dB`
-      : `${dbText(rms)} dB`,
+      ? `peak left ${dbText(ch[0].peak)} dBFS, right ${dbText(ch[1].peak)} dBFS`
+      : `peak ${dbText(peak)} dBFS`,
   } as const;
   const strips = ch ? (
     <>
-      <Strip peak={ch[0].peak} rms={ch[0].rms} vertical={vertical} />
-      <Strip peak={ch[1].peak} rms={ch[1].rms} vertical={vertical} />
+      <Strip peak={ch[0].peak} vertical={vertical} />
+      <Strip peak={ch[1].peak} vertical={vertical} />
     </>
   ) : (
-    <Strip peak={peak} rms={rms} vertical={vertical} />
+    <Strip peak={peak} vertical={vertical} />
   );
 
   if (vertical) {
@@ -176,7 +173,7 @@ export function VuBar({
   );
 }
 
-/** Small stereo meter for compact places (header player, listener page): L above R, no text. */
+/** Small stereo peak meter for compact places (header player, listener page): L above R, no text. */
 export function MiniVu({
   ch,
   label = "Level",
@@ -188,9 +185,8 @@ export function MiniVu({
 }) {
   // 2.5 dB per segment: as fine as fits in a header.
   const n = 24;
-  const row = (db: number, peak: number) => {
-    const lit = litFor(db, n);
-    const pk = litFor(peak, n) - 1;
+  const row = (peak: number) => {
+    const lit = litFor(peak, n);
     return (
       <div className="flex flex-1 gap-px">
         {Array.from({ length: n }, (_, i) => (
@@ -198,7 +194,7 @@ export function MiniVu({
             key={i}
             className={cx(
               "h-full flex-1 rounded-[1px]",
-              i < lit || i === pk ? colorAt(MIN_DB + ((i + 1) / n) * -MIN_DB) : "bg-line",
+              i < lit ? colorAt(MIN_DB + ((i + 1) / n) * -MIN_DB) : "bg-line",
             )}
           />
         ))}
@@ -212,11 +208,11 @@ export function MiniVu({
       aria-label={label}
       aria-valuemin={MIN_DB}
       aria-valuemax={0}
-      aria-valuenow={Math.round(Math.max(MIN_DB, ch[0].rms, ch[1].rms))}
-      aria-valuetext={`left ${dbText(ch[0].rms)} dB, right ${dbText(ch[1].rms)} dB`}
+      aria-valuenow={Math.round(Math.max(MIN_DB, ch[0].peak, ch[1].peak))}
+      aria-valuetext={`peak left ${dbText(ch[0].peak)} dBFS, right ${dbText(ch[1].peak)} dBFS`}
     >
-      {row(ch[0].rms, ch[0].peak)}
-      {row(ch[1].rms, ch[1].peak)}
+      {row(ch[0].peak)}
+      {row(ch[1].peak)}
     </div>
   );
 }
