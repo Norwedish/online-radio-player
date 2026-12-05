@@ -392,12 +392,15 @@ export function Modal({
   title,
   children,
   wide,
+  xwide,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: ReactNode;
   wide?: boolean;
+  /** Even wider than `wide`: for the waveform cue editor. */
+  xwide?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -412,7 +415,7 @@ export function Modal({
       onClose={onClose}
       className={cx(
         "m-auto w-[calc(100%-2rem)] rounded-lg border border-line-strong bg-panel p-0 text-legend backdrop:bg-black/60",
-        wide ? "max-w-3xl" : "max-w-lg",
+        xwide ? "max-w-5xl" : wide ? "max-w-3xl" : "max-w-lg",
       )}
     >
       {open ? (

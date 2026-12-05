@@ -23,6 +23,7 @@ import {
   Tabs,
   Toggle,
 } from "../../components/ui";
+import { CueWaveform } from "../../components/CueWaveform";
 
 type Tab = "library" | "duplicates" | "suggestions";
 const PAGE = 50;
@@ -603,263 +604,299 @@ function MediaEditor({
     }
   };
   return (
-    <Modal open onClose={onClose} title={m ? trackLine(m) : "Track"} wide>
+    <Modal open onClose={onClose} title={m ? trackLine(m) : "Track"} xwide>
       {!m ? (
         <Spinner />
       ) : (
-        <div className="grid gap-5 md:grid-cols-[160px_1fr]">
-          <div className="flex flex-col gap-2">
-            <img
-              src={`/api/media/${m.id}/artwork?v=${m.artwork_path ?? ""}`}
-              alt="Artwork"
-              className="aspect-square w-full rounded-md border border-line object-cover"
-            />
-            {manage ? (
-              <>
-                <Button size="sm" onClick={() => artRef.current?.click()}>
-                  Replace artwork
-                </Button>
-                <input
-                  ref={artRef}
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  className="hidden"
-                  onChange={(e) =>
-                    e.target.files?.[0] &&
-                    run(
-                      "art",
-                      () =>
-                        upload(`/api/media/${m.id}/artwork`, e.target.files![0]!, () => {}, "PUT"),
-                      "Artwork updated",
-                    )
-                  }
-                />
-              </>
-            ) : null}
-            <audio
-              ref={previewRef}
-              controls
-              preload="none"
-              src={`/api/media/${m.id}/preview`}
-              className="w-full"
-              aria-label="Preview"
-            />
-          </div>
-          <div className="flex flex-col gap-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              {(["title", "artist", "album", "genre"] as const).map((k) => (
-                <Field key={k} label={k[0]!.toUpperCase() + k.slice(1)}>
-                  {(fid) => (
-                    <Input id={fid} value={form[k] ?? ""} onChange={set(k)} disabled={!manage} />
-                  )}
-                </Field>
-              ))}
-              <Field label="Year">
-                {(fid) => (
-                  <Input
-                    id={fid}
-                    inputMode="numeric"
-                    value={form.year ?? ""}
-                    onChange={set("year")}
-                    disabled={!manage}
-                  />
-                )}
-              </Field>
-            </div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <Badge tone={isAuto ? "good" : "neutral"}>
-                {isAuto ? "Automatic cue points" : "Manual cue points"}
-              </Badge>
+        <div className="flex flex-col gap-5">
+          <CueWaveform
+            mediaId={m.id}
+            cacheKey={m.hash}
+            fallbackDuration={m.duration ?? 0}
+            cueIn={num(form.cue_in ?? "")}
+            cueOut={num(form.cue_out ?? "")}
+            fadeIn={num(form.fade_in ?? "")}
+            fadeOut={num(form.fade_out ?? "")}
+            disabled={!manage || isAuto}
+            hint={
+              !manage
+                ? "Read-only: you may not manage media."
+                : "These cue points are automatic — choose “Set cue points manually” to fine-tune them on the waveform."
+            }
+            audioRef={previewRef}
+            onSeek={(t) => {
+              const a = previewRef.current;
+              if (a) a.currentTime = t;
+            }}
+            onChange={(edit) =>
+              setForm((f) => ({
+                ...f,
+                cue_in: edit.cue_in !== undefined ? String(edit.cue_in) : (f.cue_in ?? ""),
+                cue_out: edit.cue_out !== undefined ? String(edit.cue_out) : (f.cue_out ?? ""),
+                fade_in: edit.fade_in !== undefined ? String(edit.fade_in) : (f.fade_in ?? ""),
+                fade_out: edit.fade_out !== undefined ? String(edit.fade_out) : (f.fade_out ?? ""),
+              }))
+            }
+          />
+          <div className="grid gap-5 md:grid-cols-[160px_1fr]">
+            <div className="flex flex-col gap-2">
+              <img
+                src={`/api/media/${m.id}/artwork?v=${m.artwork_path ?? ""}`}
+                alt="Artwork"
+                className="aspect-square w-full rounded-md border border-line object-cover"
+              />
               {manage ? (
-                <Button
-                  size="sm"
-                  tone="ghost"
-                  busy={busy === "source"}
-                  onClick={() => switchSource(!isAuto)}
-                >
-                  <Sparkles className="size-3.5" />
-                  {isAuto ? "Set cue points manually" : "Detect again automatically"}
-                </Button>
+                <>
+                  <Button size="sm" onClick={() => artRef.current?.click()}>
+                    Replace artwork
+                  </Button>
+                  <input
+                    ref={artRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    onChange={(e) =>
+                      e.target.files?.[0] &&
+                      run(
+                        "art",
+                        () =>
+                          upload(
+                            `/api/media/${m.id}/artwork`,
+                            e.target.files![0]!,
+                            () => {},
+                            "PUT",
+                          ),
+                        "Artwork updated",
+                      )
+                    }
+                  />
+                </>
               ) : null}
+              <audio
+                ref={previewRef}
+                controls
+                preload="none"
+                src={`/api/media/${m.id}/preview`}
+                className="w-full"
+                aria-label="Preview"
+              />
             </div>
-            <p className="-mt-2 text-xs text-faint">
-              Automatic points follow the volume: playback starts when the track gets loud and the
-              next song begins where the outro drops away, so songs crossfade instead of stopping.
-              Set them manually to keep your own points.
-            </p>
-            <div className="grid gap-3 sm:grid-cols-4">
-              {(
-                [
-                  ["cue_in", "Cue in (s)"],
-                  ["intro_end", "Intro end (s)"],
-                  ["outro_start", "Outro start (s)"],
-                  ["cue_out", "Cue out (s)"],
-                ] as const
-              ).map(([k, label]) => {
-                const locked = isAuto && (k === "cue_in" || k === "cue_out");
-                return (
-                  <Field key={k} label={label}>
+            <div className="flex flex-col gap-4">
+              <div className="grid gap-3 sm:grid-cols-2">
+                {(["title", "artist", "album", "genre"] as const).map((k) => (
+                  <Field key={k} label={k[0]!.toUpperCase() + k.slice(1)}>
                     {(fid) => (
-                      <div className="flex gap-1">
-                        <Input
-                          id={fid}
-                          inputMode="decimal"
-                          value={form[k] ?? ""}
-                          onChange={set(k)}
-                          disabled={!manage || locked}
-                          className="min-w-0 flex-1"
-                        />
-                        {manage && !locked ? (
-                          <Button
-                            size="sm"
-                            tone="ghost"
-                            className="h-9 px-2"
-                            onClick={() => markHere(k)}
-                            title="Set from the preview player's position"
-                            aria-label={`Set ${label} from preview position`}
-                          >
-                            <Crosshair className="size-4" />
-                          </Button>
-                        ) : null}
-                      </div>
+                      <Input id={fid} value={form[k] ?? ""} onChange={set(k)} disabled={!manage} />
                     )}
                   </Field>
-                );
-              })}
-            </div>
-            <p className="-mt-2 text-xs text-faint">
-              Intro and outro drive the studio player timers. Play the preview and press the
-              crosshair to mark a point.
-            </p>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <Field label="Fade in">
-                {(fid) => (
-                  <Input
-                    id={fid}
-                    inputMode="decimal"
-                    value={form.fade_in ?? ""}
-                    onChange={set("fade_in")}
-                    disabled={!manage || isAuto}
-                  />
-                )}
-              </Field>
-              <Field label="Fade out">
-                {(fid) => (
-                  <Input
-                    id={fid}
-                    inputMode="decimal"
-                    value={form.fade_out ?? ""}
-                    onChange={set("fade_out")}
-                    disabled={!manage || isAuto}
-                  />
-                )}
-              </Field>
-              <Field label="Gain (dB)">
-                {(fid) => (
-                  <Input
-                    id={fid}
-                    inputMode="decimal"
-                    value={form.gain_db ?? ""}
-                    onChange={set("gain_db")}
-                    disabled={!manage}
-                  />
-                )}
-              </Field>
-            </div>
-            {detected ? (
-              <p className="-mt-2 text-xs text-faint tnum">
-                Detected: cue in {detected.cueIn.toFixed(1)} s · cue out{" "}
-                {detected.cueOut.toFixed(1)} s · fade in {detected.fadeIn.toFixed(1)} s · crossfade{" "}
-                {detected.fadeOut.toFixed(1)} s
-              </p>
-            ) : null}
-            <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
-              <dt className="text-muted">Length</dt>
-              <dd className="font-display tnum">{mmss(m.duration)}</dd>
-              <dt className="text-muted">Loudness</dt>
-              <dd className="font-display tnum">
-                {m.loudness_lufs !== null && m.loudness_lufs > -100
-                  ? `${m.loudness_lufs.toFixed(1)} LUFS / ${m.peak_db?.toFixed(1)} dBTP`
-                  : "not measured"}
-              </dd>
-              <dt className="text-muted">Format</dt>
-              <dd>
-                {m.codec} {m.bitrate ? `${m.bitrate} kbps` : ""}
-              </dd>
-              <dt className="text-muted">Size</dt>
-              <dd>{bytes(m.size)}</dd>
-              <dt className="text-muted">Playlists</dt>
-              <dd className="col-span-3">
-                {detail.data?.playlists.map((p) => p.name).join(", ") || "none"}
-              </dd>
-              <dt className="text-muted">File</dt>
-              <dd className="col-span-3 truncate text-faint">{m.relative_path}</dd>
-            </dl>
-            {manage ? (
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  tone="primary"
-                  busy={busy === "save"}
-                  onClick={() =>
-                    run(
-                      "save",
-                      () =>
-                        patch(`/api/media/${m.id}`, {
-                          title: form.title || null,
-                          artist: form.artist || null,
-                          album: form.album || null,
-                          genre: form.genre || null,
-                          year: num(form.year ?? ""),
-                          cue_in: num(form.cue_in ?? ""),
-                          cue_out: num(form.cue_out ?? ""),
-                          intro_end: num(form.intro_end ?? ""),
-                          outro_start: num(form.outro_start ?? ""),
-                          fade_in: num(form.fade_in ?? ""),
-                          fade_out: num(form.fade_out ?? ""),
-                          gain_db: num(form.gain_db ?? ""),
-                        }),
-                      "Saved",
-                    )
-                  }
-                >
-                  Save changes
-                </Button>
-                <Button
-                  busy={busy === "analyze"}
-                  onClick={() =>
-                    run("analyze", () => post(`/api/media/${m.id}/analyze`), "Loudness measured")
-                  }
-                >
-                  Measure loudness
-                </Button>
-                <Button
-                  busy={busy === "lookup"}
-                  onClick={() =>
-                    run(
-                      "lookup",
-                      () => post(`/api/media/${m.id}/lookup`),
-                      "Suggestions added to the review tab",
-                    )
-                  }
-                >
-                  Look up on MusicBrainz
-                </Button>
-                <Button
-                  onClick={() =>
-                    run(
-                      "status",
-                      () =>
-                        patch(`/api/media/${m.id}`, {
-                          status: m.status === "disabled" ? "ok" : "disabled",
-                        }),
-                      m.status === "disabled" ? "Enabled" : "Disabled",
-                    )
-                  }
-                >
-                  {m.status === "disabled" ? "Enable" : "Disable"}
-                </Button>
+                ))}
+                <Field label="Year">
+                  {(fid) => (
+                    <Input
+                      id={fid}
+                      inputMode="numeric"
+                      value={form.year ?? ""}
+                      onChange={set("year")}
+                      disabled={!manage}
+                    />
+                  )}
+                </Field>
               </div>
-            ) : null}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Badge tone={isAuto ? "good" : "neutral"}>
+                  {isAuto ? "Automatic cue points" : "Manual cue points"}
+                </Badge>
+                {manage ? (
+                  <Button
+                    size="sm"
+                    tone="ghost"
+                    busy={busy === "source"}
+                    onClick={() => switchSource(!isAuto)}
+                  >
+                    <Sparkles className="size-3.5" />
+                    {isAuto ? "Set cue points manually" : "Detect again automatically"}
+                  </Button>
+                ) : null}
+              </div>
+              <p className="-mt-2 text-xs text-faint">
+                Automatic points follow the volume: playback starts when the track gets loud and the
+                next song begins where the outro drops away, so songs crossfade instead of stopping.
+                Set them manually to keep your own points.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-4">
+                {(
+                  [
+                    ["cue_in", "Cue in (s)"],
+                    ["intro_end", "Intro end (s)"],
+                    ["outro_start", "Outro start (s)"],
+                    ["cue_out", "Cue out (s)"],
+                  ] as const
+                ).map(([k, label]) => {
+                  const locked = isAuto && (k === "cue_in" || k === "cue_out");
+                  return (
+                    <Field key={k} label={label}>
+                      {(fid) => (
+                        <div className="flex gap-1">
+                          <Input
+                            id={fid}
+                            inputMode="decimal"
+                            value={form[k] ?? ""}
+                            onChange={set(k)}
+                            disabled={!manage || locked}
+                            className="min-w-0 flex-1"
+                          />
+                          {manage && !locked ? (
+                            <Button
+                              size="sm"
+                              tone="ghost"
+                              className="h-9 px-2"
+                              onClick={() => markHere(k)}
+                              title="Set from the preview player's position"
+                              aria-label={`Set ${label} from preview position`}
+                            >
+                              <Crosshair className="size-4" />
+                            </Button>
+                          ) : null}
+                        </div>
+                      )}
+                    </Field>
+                  );
+                })}
+              </div>
+              <p className="-mt-2 text-xs text-faint">
+                Intro and outro drive the studio player timers. Play the preview and press the
+                crosshair to mark a point.
+              </p>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <Field label="Fade in">
+                  {(fid) => (
+                    <Input
+                      id={fid}
+                      inputMode="decimal"
+                      value={form.fade_in ?? ""}
+                      onChange={set("fade_in")}
+                      disabled={!manage || isAuto}
+                    />
+                  )}
+                </Field>
+                <Field label="Fade out">
+                  {(fid) => (
+                    <Input
+                      id={fid}
+                      inputMode="decimal"
+                      value={form.fade_out ?? ""}
+                      onChange={set("fade_out")}
+                      disabled={!manage || isAuto}
+                    />
+                  )}
+                </Field>
+                <Field label="Gain (dB)">
+                  {(fid) => (
+                    <Input
+                      id={fid}
+                      inputMode="decimal"
+                      value={form.gain_db ?? ""}
+                      onChange={set("gain_db")}
+                      disabled={!manage}
+                    />
+                  )}
+                </Field>
+              </div>
+              {detected ? (
+                <p className="-mt-2 text-xs text-faint tnum">
+                  Detected: cue in {detected.cueIn.toFixed(1)} s · cue out{" "}
+                  {detected.cueOut.toFixed(1)} s · fade in {detected.fadeIn.toFixed(1)} s ·
+                  crossfade {detected.fadeOut.toFixed(1)} s
+                </p>
+              ) : null}
+              <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">
+                <dt className="text-muted">Length</dt>
+                <dd className="font-display tnum">{mmss(m.duration)}</dd>
+                <dt className="text-muted">Loudness</dt>
+                <dd className="font-display tnum">
+                  {m.loudness_lufs !== null && m.loudness_lufs > -100
+                    ? `${m.loudness_lufs.toFixed(1)} LUFS / ${m.peak_db?.toFixed(1)} dBTP`
+                    : "not measured"}
+                </dd>
+                <dt className="text-muted">Format</dt>
+                <dd>
+                  {m.codec} {m.bitrate ? `${m.bitrate} kbps` : ""}
+                </dd>
+                <dt className="text-muted">Size</dt>
+                <dd>{bytes(m.size)}</dd>
+                <dt className="text-muted">Playlists</dt>
+                <dd className="col-span-3">
+                  {detail.data?.playlists.map((p) => p.name).join(", ") || "none"}
+                </dd>
+                <dt className="text-muted">File</dt>
+                <dd className="col-span-3 truncate text-faint">{m.relative_path}</dd>
+              </dl>
+              {manage ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    tone="primary"
+                    busy={busy === "save"}
+                    onClick={() =>
+                      run(
+                        "save",
+                        () =>
+                          patch(`/api/media/${m.id}`, {
+                            title: form.title || null,
+                            artist: form.artist || null,
+                            album: form.album || null,
+                            genre: form.genre || null,
+                            year: num(form.year ?? ""),
+                            cue_in: num(form.cue_in ?? ""),
+                            cue_out: num(form.cue_out ?? ""),
+                            intro_end: num(form.intro_end ?? ""),
+                            outro_start: num(form.outro_start ?? ""),
+                            fade_in: num(form.fade_in ?? ""),
+                            fade_out: num(form.fade_out ?? ""),
+                            gain_db: num(form.gain_db ?? ""),
+                          }),
+                        "Saved",
+                      )
+                    }
+                  >
+                    Save changes
+                  </Button>
+                  <Button
+                    busy={busy === "analyze"}
+                    onClick={() =>
+                      run("analyze", () => post(`/api/media/${m.id}/analyze`), "Loudness measured")
+                    }
+                  >
+                    Measure loudness
+                  </Button>
+                  <Button
+                    busy={busy === "lookup"}
+                    onClick={() =>
+                      run(
+                        "lookup",
+                        () => post(`/api/media/${m.id}/lookup`),
+                        "Suggestions added to the review tab",
+                      )
+                    }
+                  >
+                    Look up on MusicBrainz
+                  </Button>
+                  <Button
+                    onClick={() =>
+                      run(
+                        "status",
+                        () =>
+                          patch(`/api/media/${m.id}`, {
+                            status: m.status === "disabled" ? "ok" : "disabled",
+                          }),
+                        m.status === "disabled" ? "Enabled" : "Disabled",
+                      )
+                    }
+                  >
+                    {m.status === "disabled" ? "Enable" : "Disable"}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
           </div>
         </div>
       )}

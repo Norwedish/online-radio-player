@@ -1,0 +1,549 @@
+/**
+ * Visual cue editor: a high-resolution waveform (per-pixel min/max envelope built from
+ * the S9 peaks API, up to 16 000 points) with draggable cue-in/cue-out handles, fade
+ * ramps, whole-region moves, wheel/button zoom and a playhead that follows the preview
+ * player. Edits go through applyEdit so the numeric fields never see invalid values.
+ */
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type PointerEvent,
+  type RefObject,
+} from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
+import { get } from "../lib/api";
+import { mmss } from "../lib/format";
+import {
+  type CueEdit,
+  applyEdit,
+  clamp,
+  cueTimeLabel,
+  effectiveCues,
+  pixelPeaks,
+  roundCue,
+  tickStep,
+  timeToX,
+  xToTime,
+  zoomView,
+  type WaveView,
+} from "../lib/cue-waveform";
+import { Button, Spinner, cx } from "./ui";
+
+/** Peaks requested for the editor — far above AzuraCast's low-res waveforms. */
+const WAVE_POINTS = 16_000;
+const RULER_H = 22;
+const WAVE_H = 148;
+const TOTAL_H = RULER_H + WAVE_H;
+const GRAB_PX = 9;
+/** Fades at or below this are treated as "none": no ramp, no handle. */
+const FADE_MIN = 0.05;
+
+const COLORS = {
+  bg: "#191c22",
+  wave: "#4c5361",
+  waveSel: "#8b93a3",
+  selTint: "rgba(255, 176, 32, 0.08)",
+  edge: "#ffb020",
+  edgeText: "#16181c",
+  fade: "#7aa7ff",
+  playhead: "#f5f2ea",
+  rulerText: "#9a9890",
+  rulerTick: "rgba(230, 227, 220, 0.25)",
+  hover: "rgba(230, 227, 220, 0.25)",
+  divider: "#2c3038",
+};
+
+const CURSOR: Record<DragMode, string> = {
+  "cue-in": "col-resize",
+  "cue-out": "col-resize",
+  "fade-in": "ew-resize",
+  "fade-out": "ew-resize",
+  move: "grab",
+  scrub: "crosshair",
+};
+
+type DragMode = "cue-in" | "cue-out" | "fade-in" | "fade-out" | "move" | "scrub";
+
+interface Drag {
+  mode: DragMode;
+  /** Seconds between the pointer-down time and cue in (region moves only). */
+  grabOffset: number;
+  pointerId: number;
+}
+
+interface WavePeaksResponse {
+  mediaId: number;
+  points: number;
+  rate: number;
+  duration: number;
+  /** Interleaved int8 min/max pairs, `2 × points` values in -127…127. */
+  peaks: number[];
+}
+
+export function CueWaveform({
+  mediaId,
+  /** File hash (or a stand-in): part of the query key so a replaced file refetches. */
+  cacheKey,
+  /** Tag duration, used until the peaks arrive (and if they fail). */
+  fallbackDuration,
+  cueIn,
+  cueOut,
+  fadeIn,
+  fadeOut,
+  /** False when the user may not manage media (or the cues are automatic): draw, ignore interaction. */
+  disabled = false,
+  /** Replaces the built-in instructions (e.g. why the editor is disabled). */
+  hint,
+  /** The preview <audio> the playhead follows and seeks target. */
+  audioRef,
+  onSeek,
+  onChange,
+}: {
+  mediaId: number;
+  cacheKey: string | null;
+  fallbackDuration: number;
+  cueIn: number | null;
+  cueOut: number | null;
+  fadeIn: number | null;
+  fadeOut: number | null;
+  disabled?: boolean;
+  hint?: string;
+  audioRef: RefObject<HTMLAudioElement | null>;
+  onSeek: (t: number) => void;
+  onChange: (edit: CueEdit) => void;
+}) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const [width, setWidth] = useState(0);
+  const [view, setView] = useState<WaveView | null>(null);
+  const [hoverX, setHoverX] = useState<number | null>(null);
+  const dragRef = useRef<Drag | null>(null);
+  const needsDraw = useRef(true);
+
+  const wave = useQuery({
+    queryKey: ["cue-waveform", mediaId, cacheKey, WAVE_POINTS],
+    queryFn: () => get<WavePeaksResponse>(`/api/media/${mediaId}/waveform?points=${WAVE_POINTS}`),
+    staleTime: Number.POSITIVE_INFINITY,
+  });
+  const peaks = wave.data?.peaks ?? null;
+  const pointCount = wave.data?.points ?? 0;
+  const duration =
+    wave.data && wave.data.duration > 0 ? wave.data.duration : Math.max(0, fallbackDuration);
+
+  const current = effectiveCues({ cueIn, cueOut, fadeIn, fadeOut }, duration);
+  const v: WaveView = view
+    ? (() => {
+        const span = Math.min(view.end - view.start, duration);
+        const start = clamp(view.start, 0, Math.max(0, duration - span));
+        return { start, end: start + span };
+      })()
+    : { start: 0, end: duration };
+  const vRef = useRef(v);
+
+  // Measure the wrapper; the canvas fills it.
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      setWidth(Math.floor(entries[0]?.contentRect.width ?? 0));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Keep the draw closure and the view ref fresh; mark one repaint per render.
+  const drawRef = useRef<(playheadT: number) => void>(() => {});
+  useEffect(() => {
+    drawRef.current = draw;
+    vRef.current = v;
+    needsDraw.current = true;
+  });
+
+  // Paint loop: repaint when something changed, or every frame while the playhead moves.
+  useEffect(() => {
+    let raf = 0;
+    let lastT = Number.NaN;
+    const loop = () => {
+      const t = audioRef.current?.currentTime ?? 0;
+      if (needsDraw.current || t !== lastT) {
+        lastT = t;
+        needsDraw.current = false;
+        drawRef.current(t);
+      }
+      raf = requestAnimationFrame(loop);
+    };
+    raf = requestAnimationFrame(loop);
+    return () => cancelAnimationFrame(raf);
+  }, [audioRef]);
+
+  // Wheel zoom around the cursor (non-passive so we can keep the page still).
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (width <= 0 || duration <= 0) return;
+      e.preventDefault();
+      const rect = el.getBoundingClientRect();
+      const anchor = xToTime(e.clientX - rect.left, vRef.current, width);
+      setView(zoomView(vRef.current, anchor, Math.exp(e.deltaY * 0.0018), duration));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, [width, duration]);
+
+  const hitTest = (x: number): DragMode | null => {
+    const xi = timeToX(current.cueIn, v, width);
+    const xo = timeToX(current.cueOut, v, width);
+    if (Math.abs(x - xi) <= GRAB_PX) return "cue-in";
+    if (Math.abs(x - xo) <= GRAB_PX) return "cue-out";
+    if (current.fadeIn > FADE_MIN) {
+      if (Math.abs(x - timeToX(current.cueIn + current.fadeIn, v, width)) <= GRAB_PX)
+        return "fade-in";
+    }
+    if (current.fadeOut > FADE_MIN) {
+      if (Math.abs(x - timeToX(current.cueOut - current.fadeOut, v, width)) <= GRAB_PX)
+        return "fade-out";
+    }
+    if (x > xi && x < xo) return "move";
+    return null;
+  };
+
+  const localX = (e: PointerEvent<HTMLCanvasElement>) =>
+    e.clientX - e.currentTarget.getBoundingClientRect().left;
+
+  const onPointerDown = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (disabled || width <= 0 || duration <= 0) return;
+    const x = localX(e);
+    const t = clamp(xToTime(x, v, width), 0, duration);
+    const mode = hitTest(x) ?? "scrub";
+    if (mode === "scrub") onSeek(t);
+    dragRef.current = {
+      mode,
+      grabOffset: mode === "move" ? t - current.cueIn : 0,
+      pointerId: e.pointerId,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+    e.currentTarget.style.cursor = mode === "move" ? "grabbing" : CURSOR[mode];
+  };
+
+  const onPointerMove = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (width <= 0 || duration <= 0) return;
+    const x = localX(e);
+    setHoverX(x);
+    const drag = dragRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) {
+      if (!disabled) e.currentTarget.style.cursor = hitTest(x) ? CURSOR[hitTest(x)!] : "default";
+      return;
+    }
+    const t = clamp(xToTime(x, v, width), 0, duration);
+    if (drag.mode === "scrub") {
+      onSeek(t);
+      return;
+    }
+    let raw: CueEdit;
+    switch (drag.mode) {
+      case "cue-in":
+        raw = { cue_in: roundCue(t) };
+        break;
+      case "cue-out":
+        raw = { cue_out: roundCue(t) };
+        break;
+      case "fade-in":
+        raw = { fade_in: roundCue(t - current.cueIn) };
+        break;
+      case "fade-out":
+        raw = { fade_out: roundCue(current.cueOut - t) };
+        break;
+      case "move": {
+        const len = current.cueOut - current.cueIn;
+        const start = roundCue(t - drag.grabOffset);
+        raw = { cue_in: start, cue_out: roundCue(start + len) };
+        break;
+      }
+    }
+    // Clamp here so the numeric fields never see invalid values.
+    const next = applyEdit(current, raw, duration);
+    onChange({
+      cue_in: next.cueIn,
+      cue_out: next.cueOut,
+      fade_in: next.fadeIn,
+      fade_out: next.fadeOut,
+    });
+  };
+
+  const endDrag = (e: PointerEvent<HTMLCanvasElement>) => {
+    if (dragRef.current?.pointerId === e.pointerId) {
+      dragRef.current = null;
+      e.currentTarget.style.cursor = "default";
+    }
+  };
+
+  const onKeyDown = (e: KeyboardEvent<HTMLCanvasElement>) => {
+    if (disabled || duration <= 0) return;
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const step = (e.shiftKey ? 1 : 0.1) * (e.key === "ArrowRight" ? 1 : -1);
+    // Nudge whichever cue edge is closer to the playhead.
+    const t = audioRef.current?.currentTime ?? current.cueIn;
+    if (Math.abs(t - current.cueIn) <= Math.abs(t - current.cueOut)) {
+      onChange({ cue_in: roundCue(current.cueIn + step) });
+    } else {
+      onChange({ cue_out: roundCue(current.cueOut + step) });
+    }
+  };
+
+  const zoomBy = (factor: number) => {
+    if (duration <= 0) return;
+    setView(zoomView(v, (v.start + v.end) / 2, factor, duration));
+  };
+
+  const zoomedIn = view !== null;
+  const atMinZoom = view !== null && v.end - v.start <= 0.5 + 1e-9;
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-faint">
+          {wave.isPending
+            ? "Loading waveform…"
+            : (hint ??
+              (disabled
+                ? "Read-only waveform."
+                : "Drag the amber handles for cue in/out, the blue dots for fades, the region to move it. Click to place the playhead, scroll to zoom."))}
+        </span>
+        <div className="flex shrink-0 gap-1">
+          <Button
+            size="sm"
+            tone="ghost"
+            className="h-7 px-2"
+            title="Zoom out"
+            aria-label="Zoom out"
+            disabled={!zoomedIn}
+            onClick={() => zoomBy(1.6)}
+          >
+            <ZoomOut className="size-3.5" />
+          </Button>
+          <Button
+            size="sm"
+            tone="ghost"
+            className="h-7 px-2"
+            title="Zoom in"
+            aria-label="Zoom in"
+            disabled={atMinZoom}
+            onClick={() => zoomBy(1 / 1.6)}
+          >
+            <ZoomIn className="size-3.5" />
+          </Button>
+          <Button
+            size="sm"
+            tone="ghost"
+            className="h-7 px-2"
+            title="Fit the whole track"
+            aria-label="Fit the whole track"
+            disabled={!zoomedIn}
+            onClick={() => setView(null)}
+          >
+            <Maximize2 className="size-3.5" />
+          </Button>
+        </div>
+      </div>
+      <div
+        ref={wrapRef}
+        className={cx(
+          "relative overflow-hidden rounded-md border border-line",
+          disabled && "opacity-80",
+        )}
+      >
+        <canvas
+          ref={canvasRef}
+          style={{ width: "100%", height: TOTAL_H, display: "block", touchAction: "none" }}
+          tabIndex={disabled ? -1 : 0}
+          aria-label="Waveform cue editor. Drag the handles to set cue points; arrow keys nudge the nearest cue by 0.1 seconds (Shift for 1 second)."
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          onPointerLeave={() => setHoverX(null)}
+          onKeyDown={onKeyDown}
+        />
+        {wave.isPending ? (
+          <div className="absolute inset-0 flex items-center justify-center bg-panel/60">
+            <Spinner label="Decoding waveform" />
+          </div>
+        ) : null}
+        {wave.isError ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-panel/80 text-sm text-muted">
+            <span>Waveform unavailable</span>
+            <Button size="sm" onClick={() => void wave.refetch()}>
+              Retry
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  );
+
+  /** Full repaint at the given playhead time. */
+  function draw(playheadT: number) {
+    const canvas = canvasRef.current;
+    if (!canvas || width <= 0 || duration <= 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    const pw = Math.round(width * dpr);
+    const ph = Math.round(TOTAL_H * dpr);
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = COLORS.bg;
+    ctx.fillRect(0, 0, width, TOTAL_H);
+
+    const c = current;
+    const xi = timeToX(c.cueIn, v, width);
+    const xo = timeToX(c.cueOut, v, width);
+    const midY = RULER_H + WAVE_H / 2;
+    const halfH = WAVE_H / 2 - 4;
+    const selL = Math.max(0, Math.min(xi, xo));
+    const selR = Math.min(width, Math.max(xi, xo));
+
+    // Selection tint.
+    if (selR > selL) {
+      ctx.fillStyle = COLORS.selTint;
+      ctx.fillRect(selL, RULER_H, selR - selL, WAVE_H);
+    }
+
+    // Ruler.
+    const step = tickStep(v.end - v.start, width);
+    ctx.font = "10px Barlow, sans-serif";
+    ctx.textBaseline = "middle";
+    const first = Math.ceil(v.start / step) * step;
+    for (let t = first; t <= v.end + 1e-9; t += step) {
+      const x = timeToX(t, v, width);
+      if (x < -1 || x > width + 1) continue;
+      ctx.strokeStyle = COLORS.rulerTick;
+      ctx.beginPath();
+      ctx.moveTo(x, RULER_H - 5);
+      ctx.lineTo(x, RULER_H);
+      ctx.stroke();
+      ctx.fillStyle = COLORS.rulerText;
+      ctx.textAlign = "center";
+      const label = step >= 1 ? mmss(Math.round(t)) : cueTimeLabel(t);
+      ctx.fillText(label, clamp(x, 20, width - 20), RULER_H / 2 - 1);
+    }
+    ctx.fillStyle = COLORS.divider;
+    ctx.fillRect(0, RULER_H, width, 1);
+
+    // Waveform body: one min/max column per pixel.
+    if (peaks && pointCount > 0) {
+      const px = pixelPeaks(peaks, pointCount, duration, v, width);
+      for (let x = 0; x < width; x++) {
+        const min = px[x * 2]!;
+        const max = px[x * 2 + 1]!;
+        const y0 = midY - (max / 127) * halfH;
+        const y1 = midY - (min / 127) * halfH;
+        ctx.fillStyle = x >= selL && x < selR ? COLORS.waveSel : COLORS.wave;
+        ctx.fillRect(x, y0, 1, Math.max(1, y1 - y0));
+      }
+      ctx.fillStyle = "rgba(230, 227, 220, 0.10)";
+      ctx.fillRect(0, midY, width, 1);
+    }
+
+    // Fade envelope + grab dots.
+    const yTop = midY - halfH;
+    const yBot = midY + halfH;
+    if (c.fadeIn > FADE_MIN || c.fadeOut > FADE_MIN) {
+      const xfi = timeToX(c.cueIn + c.fadeIn, v, width);
+      const xfo = timeToX(c.cueOut - c.fadeOut, v, width);
+      ctx.strokeStyle = COLORS.fade;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(xi, c.fadeIn > FADE_MIN ? yBot : yTop);
+      ctx.lineTo(xfi, yTop);
+      ctx.lineTo(xfo, yTop);
+      ctx.lineTo(xo, c.fadeOut > FADE_MIN ? yBot : yTop);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+      if (c.fadeIn > FADE_MIN) drawDot(ctx, xfi, yTop);
+      if (c.fadeOut > FADE_MIN) drawDot(ctx, xfo, yTop);
+    }
+
+    // Cue edges + time flags.
+    drawEdge(ctx, xi, cueTimeLabel(c.cueIn), "left");
+    drawEdge(ctx, xo, cueTimeLabel(c.cueOut), "right");
+
+    // Hover guide + time chip.
+    if (hoverX !== null && dragRef.current === null) {
+      ctx.fillStyle = COLORS.hover;
+      ctx.fillRect(hoverX, RULER_H, 1, WAVE_H);
+      const label = cueTimeLabel(clamp(xToTime(hoverX, v, width), 0, duration));
+      ctx.font = "10px Barlow, sans-serif";
+      const tw = ctx.measureText(label).width;
+      const cw = tw + 10;
+      const cx0 = clamp(hoverX - cw / 2, 2, width - cw - 2);
+      ctx.fillStyle = "rgba(10, 11, 13, 0.8)";
+      ctx.beginPath();
+      ctx.roundRect(cx0, TOTAL_H - 18, cw, 15, 3);
+      ctx.fill();
+      ctx.fillStyle = "#e6e3dc";
+      ctx.textAlign = "center";
+      ctx.fillText(label, cx0 + cw / 2, TOTAL_H - 10.5);
+    }
+
+    // Playhead.
+    const xh = timeToX(playheadT, v, width);
+    if (xh >= -1 && xh <= width + 1) {
+      ctx.fillStyle = COLORS.playhead;
+      ctx.fillRect(xh - 0.75, RULER_H, 1.5, WAVE_H);
+      ctx.beginPath();
+      ctx.moveTo(xh - 4, RULER_H - 7);
+      ctx.lineTo(xh + 4, RULER_H - 7);
+      ctx.lineTo(xh, RULER_H - 1);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    function drawDot(g: CanvasRenderingContext2D, x: number, y: number) {
+      if (x < -6 || x > width + 6) return;
+      g.fillStyle = COLORS.fade;
+      g.strokeStyle = COLORS.bg;
+      g.beginPath();
+      g.arc(x, y, 4.5, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+    }
+
+    function drawEdge(
+      g: CanvasRenderingContext2D,
+      x: number,
+      label: string,
+      side: "left" | "right",
+    ) {
+      if (x < -2 || x > width + 2) return;
+      g.fillStyle = COLORS.edge;
+      g.fillRect(x - 1, RULER_H, 2, WAVE_H);
+      g.font = "600 10px Barlow, sans-serif";
+      const fw = g.measureText(label).width + 10;
+      // Flags sit just inside the selection; stack the out-flag when they collide.
+      let fx = side === "left" ? x + 3 : x - 3 - fw;
+      let fy = RULER_H + 3;
+      if (side === "right") {
+        const inRight = xi + 3 + fw;
+        if (fx < inRight) fy = RULER_H + 19;
+      }
+      fx = clamp(fx, 1, width - fw - 1);
+      g.fillStyle = COLORS.edge;
+      g.beginPath();
+      g.roundRect(fx, fy, fw, 14, 3);
+      g.fill();
+      g.fillStyle = COLORS.edgeText;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(label, fx + fw / 2, fy + 7.5);
+    }
+  }
+}
