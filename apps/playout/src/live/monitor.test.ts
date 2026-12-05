@@ -20,9 +20,10 @@ async function startServer(): Promise<{ server: LiveServer; port: number }> {
 function connect(
   port: number,
   token: string,
+  path = "/live/monitor",
 ): Promise<{ ws: WebSocket; msgs: (Buffer | string)[] }> {
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/live/monitor?token=${token}`);
+    const ws = new WebSocket(`ws://127.0.0.1:${port}${path}?token=${token}`);
     const msgs: (Buffer | string)[] = [];
     ws.on("message", (d, binary) => msgs.push(binary ? (d as Buffer) : String(d)));
     ws.on("open", () => resolve({ ws, msgs }));
@@ -116,5 +117,55 @@ describe("studio monitor", () => {
     mixer.wantDry = false;
     mixer.render(480);
     expect(mixer.lastDry).toBeNull();
+  });
+
+  it("processed monitor: its own tokens, verbatim PCM, and no cross-feed reuse", async () => {
+    const { server, port } = await startServer();
+    server.processedMonitor.allow("post-token-aaaaaaaaaaaa", { rate: 48000 });
+    const { ws, msgs } = await connect(port, "post-token-aaaaaaaaaaaa", "/live/monitor/processed");
+    expect(JSON.parse(msgs[0] as string)).toMatchObject({
+      type: "hello",
+      stage: "post",
+      rate: 48000,
+      channels: 2,
+    });
+    // Post-ST PCM arrives verbatim (the encoders' data, minus the Icecast hop).
+    const pcm = block(1234);
+    server.processedMonitor.feed(pcm);
+    await until(() => msgs.length > 1);
+    expect(msgs[1]).toEqual(pcm);
+    ws.close();
+    // One-time token: reuse is rejected.
+    await expect(
+      connect(port, "post-token-aaaaaaaaaaaa", "/live/monitor/processed"),
+    ).rejects.toThrow(/401/);
+    // The two hubs are independent: a pre token never opens the post feed.
+    server.monitor.allow("pre-token-aaaaaaaaaaaaaa", { mic: false, rate: 48000 });
+    await expect(
+      connect(port, "pre-token-aaaaaaaaaaaaaa", "/live/monitor/processed"),
+    ).rejects.toThrow(/401/);
+    // And a post token never opens the pre feed either.
+    server.processedMonitor.allow("post-token-bbbbbbbbbbbb", { rate: 48000 });
+    await expect(connect(port, "post-token-bbbbbbbbbbbb")).rejects.toThrow(/401/);
+  });
+
+  it("processed monitor at 24 kHz halves the rate", async () => {
+    const { server, port } = await startServer();
+    server.processedMonitor.allow("post-token-lite-cccccccc", { rate: 24000 });
+    const { ws, msgs } = await connect(port, "post-token-lite-cccccccc", "/live/monitor/processed");
+    expect(JSON.parse(msgs[0] as string)).toMatchObject({ type: "hello", rate: 24000 });
+    // One frame per 2 ms: L = 100, R = 900 → averaged pairs (100+100)/2 and (900+900)/2.
+    const pcm = Buffer.alloc(4);
+    pcm.writeInt16LE(100, 0);
+    pcm.writeInt16LE(900, 2);
+    const pcm2 = Buffer.alloc(4);
+    pcm2.writeInt16LE(300, 0);
+    pcm2.writeInt16LE(700, 2);
+    server.processedMonitor.feed(Buffer.concat([pcm, pcm2]));
+    await until(() => msgs.length > 1);
+    const lite = msgs[1] as Buffer;
+    expect(lite.length).toBe(4);
+    expect([lite.readInt16LE(0), lite.readInt16LE(2)]).toEqual([200, 800]);
+    ws.close();
   });
 });

@@ -1,12 +1,14 @@
 /**
- * Direct studio monitor controls: hear the mix before Stereo Tool with
- * ~150 ms delay. Playback lives in hooks/monitor.ts (keeps going across pages).
+ * Direct studio monitor controls: hear the studio mix before Stereo Tool or
+ * its processed output after it, with ~150 ms delay. Playback lives in
+ * hooks/monitor.ts (keeps going across pages).
  */
 import { useEffect, useState } from "react";
-import { Ear, Square } from "lucide-react";
+import { AudioWaveform, Ear, Square } from "lucide-react";
 import {
   canPickOutput,
   monitorActive,
+  setMonitorFeed,
   setMonitorLatency,
   setMonitorMic,
   setMonitorRate,
@@ -29,6 +31,7 @@ const STATUS: Record<string, string> = {
 export function MonitorPanel() {
   const m = useMonitor((s) => s);
   const active = monitorActive(m.status);
+  const post = m.feed === "post";
   const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
   useEffect(() => {
     if (!canPickOutput) return;
@@ -51,15 +54,40 @@ export function MonitorPanel() {
       }
     >
       <p className="text-sm text-muted">
-        Hear the studio mix <strong className="text-legend">before Stereo Tool</strong>, about{" "}
-        {m.latencyMs} ms behind — no processing, no stream delay. Listeners still get the processed
-        stream.
+        {post ? (
+          <>
+            Hear the <strong className="text-legend">processed</strong> output — exactly what
+            listeners get, after Stereo Tool, without the Icecast encode/decode hop. Stereo Tool's
+            own processing delay (&lt;1 s) applies; the stream delay does not.
+          </>
+        ) : (
+          <>
+            Hear the studio mix <strong className="text-legend">before Stereo Tool</strong>, about{" "}
+            {m.latencyMs} ms behind — no processing, no stream delay. Listeners still get the
+            processed stream.
+          </>
+        )}
       </p>
+      <div className="mt-3 flex flex-wrap items-center gap-3">
+        <span className="w-20 text-xs text-muted">Feed</span>
+        <Tabs
+          value={m.feed}
+          onChange={(v) => setMonitorFeed(v)}
+          tabs={[
+            { value: "pre" as const, label: "Mix · before ST" },
+            { value: "post" as const, label: "Processed · after ST" },
+          ]}
+        />
+      </div>
       <div className="mt-3 flex items-center gap-3">
         <Button tone={active ? "default" : "primary"} onClick={toggleMonitor}>
           {active ? (
             <>
               <Square className="size-3.5" fill="currentColor" /> Stop monitor
+            </>
+          ) : post ? (
+            <>
+              <AudioWaveform className="size-4" /> Listen processed
             </>
           ) : (
             <>
@@ -90,11 +118,13 @@ export function MonitorPanel() {
       ) : null}
 
       <div className="mt-4 flex flex-col gap-3 border-t border-line pt-3 text-sm">
-        <Toggle
-          checked={m.mic}
-          onChange={setMonitorMic}
-          label="Include my microphone (you hear yourself delayed)"
-        />
+        {post ? null : (
+          <Toggle
+            checked={m.mic}
+            onChange={setMonitorMic}
+            label="Include my microphone (you hear yourself delayed)"
+          />
+        )}
         <div className="flex flex-wrap items-center gap-3">
           <span className="w-20 text-xs text-muted">Quality</span>
           <Tabs

@@ -172,6 +172,9 @@ export class PlayoutWorker {
       // What the encoders get: metered for the console's "after Stereo Tool" meter.
       this.processedMeter.addInt16(chunk);
       this.hub.write(chunk);
+      // Post-Stereo Tool direct monitor: the very same processed PCM, minus the
+      // Icecast encode/decode hop. Keeps flowing while Stereo Tool is bypassed.
+      this.liveServer.processedMonitor.feed(chunk);
     });
     await st.start();
     return st;
@@ -458,6 +461,10 @@ export class PlayoutWorker {
         break;
       case "monitor:allow": {
         const p = payload as CommandPayload<"monitor:allow">;
+        if (p.stage === "post") {
+          this.liveServer.processedMonitor.allow(p.token, { rate: p.rate });
+          return { listeners: this.liveServer.processedMonitor.listeners };
+        }
         this.liveServer.monitor.allow(p.token, { mic: p.mic, rate: p.rate });
         return { listeners: this.liveServer.monitor.listeners };
       }

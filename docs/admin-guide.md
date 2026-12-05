@@ -160,13 +160,20 @@ starting at the position you reached. Drag a track from the library drawer, or a
 queue (the locked news too), onto _Pre-listen_ to hear it. Drag the pre-listen track by its title
 onto player A or B to load it from the position you reached, or into the queue.
 
-**Direct monitor** lets you hear the studio mix _before_ Stereo Tool, about 150 ms behind (the
-listener stream is processed and several seconds behind). Start it in _Studio → Direct monitor_,
-or pick _Direct (no processing)_ in the header player — it keeps playing on every page. Your own
-mic is left out by default (hearing yourself delayed is disorienting); switch _Include my
-microphone_ on to hear exactly what goes into Stereo Tool. _Light 24 kHz_ halves the bandwidth
-(≈0.8 Mbit/s instead of 1.5); raise _Delay_ if you hear dropouts on a slow connection. Starting
-the monitor stops the header's stream player and the other way round.
+**Direct monitor** lets you hear the station up close, about 150 ms behind (the listener stream
+is several seconds behind). Start it in _Studio → Direct monitor_, or pick _Direct (no
+processing)_ in the header player — it keeps playing on every page. Two taps:
+
+- **Mix · before ST** — the studio mix before Stereo Tool: no processing, no stream delay. Your
+  own mic is left out by default (hearing yourself delayed is disorienting); switch _Include my
+  microphone_ on to hear exactly what goes into Stereo Tool.
+- **Processed · after ST** — the processed output after Stereo Tool: exactly what listeners get,
+  without the Icecast encode/decode hop. Stereo Tool's own processing delay (<1 s) applies; the
+  stream delay does not. It keeps working while Stereo Tool is bypassed or restarting.
+
+_Light 24 kHz_ halves the bandwidth (≈0.8 Mbit/s instead of 1.5); raise _Delay_ if you hear
+dropouts on a slow connection. Starting the monitor stops the header's stream player and the
+other way round.
 
 **Mixer**: master and per-bus meters (the _Studio_ bus carries the players and carts; it ducks
 under the mic like automation), and the **master fader**.

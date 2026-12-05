@@ -280,12 +280,14 @@ export const commandSchemas = {
   "studio:cart": z.object({ item: queueItemSchema }),
   /** Stop one cart, or all carts when uid is omitted. */
   "studio:cart_stop": z.object({ uid: z.string().optional() }),
-  /** Arm one studio-monitor listener (pre-Stereo Tool PCM over /ws/live/monitor). */
+  /** Arm one studio-monitor listener (PCM over /ws/live/monitor or /ws/live/monitor/processed). */
   "monitor:allow": z.object({
     token: z.string().min(16),
-    /** Include the live mic (otherwise the mix without it, so you don't hear yourself late). */
+    /** Include the live mic (pre-Stereo Tool only; ignored for the post feed). */
     mic: z.boolean().default(false),
     rate: z.union([z.literal(48000), z.literal(24000)]).default(48000),
+    /** Which tap: the mix before Stereo Tool (default) or its processed output after it. */
+    stage: z.enum(["pre", "post"]).default("pre"),
   }),
 } as const;
 

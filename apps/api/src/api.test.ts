@@ -657,10 +657,24 @@ describe("studio players + manual mode", () => {
       type: "monitor:allow",
       payload: { token, mic: false, rate: 24000 },
     });
+    // The post-Stereo Tool stage gets its own WS path and is passed through.
+    const post = await as(dj, "POST", "/api/studio/monitor", { stage: "post" });
+    expect(post.statusCode, post.body).toBe(200);
+    const postBody = post.json() as { wsPath: string; rate: number; stage: string };
+    expect(postBody.stage).toBe("post");
+    expect(postBody.wsPath.startsWith("/ws/live/monitor/processed?token=")).toBe(true);
+    expect(commands.at(-1)).toMatchObject({
+      type: "monitor:allow",
+      payload: {
+        token: new URL(postBody.wsPath, "http://x").searchParams.get("token"),
+        stage: "post",
+      },
+    });
     expect(
       (await app.inject({ method: "POST", url: "/api/studio/monitor", payload: {} })).statusCode,
     ).toBe(401);
     expect((await as(dj, "POST", "/api/studio/monitor", { rate: 44100 })).statusCode).toBe(400);
+    expect((await as(dj, "POST", "/api/studio/monitor", { stage: "middle" })).statusCode).toBe(400);
   });
 
   it("validates player ids and payloads", async () => {
@@ -1034,20 +1048,6 @@ describe("stats export", () => {
     expect(res.body).toContain("'=HYPERLINK(1)");
     expect(res.body).toContain('"A,B"');
   });
-});
-
-describe("WebSocket (M6.2)", () => {
-  it("delivers bus events to an authenticated client in < 200 ms", async () => {
-    await app.listen({ port: 0, host: "127.0.0.1" });
-    const port = (app.server.address() as { port: number }).port;
-    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { cookie: admin.cookie } });
-    const msgs: { type: string }[] = [];
-    ws.on("message", (d) => msgs.push(JSON.parse(String(d))));
-    await new Promise((r) => ws.once("open", r));
-    await new Promise((r) => setTimeout(r, 100));
-    expect(msgs[0]).toMatchObject({ type: "hello", data: { authenticated: true } });
-    const t0 = Date.now();
-    ctx.sync.onWorkerEvent("now_playing", { title: "Live update" });
 
   it("S13 summarises plays, unique tracks/artists, listeners and live sessions", async () => {
     const since = new Date(Date.now() - 60_000).toISOString();
@@ -1128,6 +1128,20 @@ describe("S10 recording range requests", () => {
     expect(past.statusCode).toBe(416);
     expect(past.headers["content-range"]).toBe("bytes */100");
   });
+});
+
+describe("WebSocket (M6.2)", () => {
+  it("delivers bus events to an authenticated client in < 200 ms", async () => {
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    const port = (app.server.address() as { port: number }).port;
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`, { headers: { cookie: admin.cookie } });
+    const msgs: { type: string }[] = [];
+    ws.on("message", (d) => msgs.push(JSON.parse(String(d))));
+    await new Promise((r) => ws.once("open", r));
+    await new Promise((r) => setTimeout(r, 100));
+    expect(msgs[0]).toMatchObject({ type: "hello", data: { authenticated: true } });
+    const t0 = Date.now();
+    ctx.sync.onWorkerEvent("now_playing", { title: "Live update" });
     while (!msgs.some((m) => m.type === "playout:now-playing") && Date.now() - t0 < 1000)
       await new Promise((r) => setTimeout(r, 5));
     expect(Date.now() - t0).toBeLessThan(200);

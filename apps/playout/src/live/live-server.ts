@@ -7,7 +7,7 @@
 import { createServer, type Server } from "node:http";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { LiveBus } from "../audio/live-bus.js";
-import { MonitorHub } from "./monitor.js";
+import { MonitorHub, ProcessedMonitorHub } from "./monitor.js";
 
 export class LiveServer {
   private http: Server | null = null;
@@ -19,12 +19,15 @@ export class LiveServer {
 
   /** Listeners of the pre-processing studio monitor. */
   readonly monitor: MonitorHub;
+  /** Listeners of the post-Stereo Tool (processed) monitor. */
+  readonly processedMonitor: ProcessedMonitorHub;
 
   constructor(
     private readonly bus: LiveBus,
     private readonly log: (m: string) => void,
   ) {
     this.monitor = new MonitorHub(log);
+    this.processedMonitor = new ProcessedMonitorHub(log);
   }
 
   listen(port: number, host = "127.0.0.1"): Promise<void> {
@@ -45,6 +48,17 @@ export class LiveServer {
           return;
         }
         this.wss!.handleUpgrade(req, socket, head, (ws) => this.monitor.attach(ws, opts));
+        return;
+      }
+      // Processed monitor (post-Stereo Tool feed): same token flow, no mic/dry choice.
+      if (url.pathname.endsWith("/live/monitor/processed")) {
+        const opts = this.processedMonitor.take(token);
+        if (!opts) {
+          socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+          socket.destroy();
+          return;
+        }
+        this.wss!.handleUpgrade(req, socket, head, (ws) => this.processedMonitor.attach(ws, opts));
         return;
       }
       if (!url.pathname.endsWith("/live") || !this.token || token !== this.token) {
@@ -121,6 +135,7 @@ export class LiveServer {
     if (this.stats) clearInterval(this.stats);
     this.disconnect();
     this.monitor.close();
+    this.processedMonitor.close();
     this.wss?.close();
     return new Promise((resolve) => (this.http ? this.http.close(() => resolve()) : resolve()));
   }

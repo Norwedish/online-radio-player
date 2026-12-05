@@ -396,7 +396,8 @@ export async function playoutRoutes(app: FastifyInstance, ctx: AppContext): Prom
       config: {
         ...controlLimit,
         tags: ["playout"],
-        summary: "One-time token for the pre-Stereo Tool studio monitor (WebSocket PCM)",
+        summary:
+          "One-time token for the studio monitor: the mix before Stereo Tool, or its processed output (WebSocket PCM)",
       },
     },
     async (req) => {
@@ -404,16 +405,21 @@ export async function playoutRoutes(app: FastifyInstance, ctx: AppContext): Prom
         z.object({
           mic: z.boolean().default(false),
           rate: z.union([z.literal(48000), z.literal(24000)]).default(48000),
+          stage: z.enum(["pre", "post"]).default("pre"),
         }),
         req.body ?? {},
       );
       const token = randomToken(24);
       await worker.send("monitor:allow", { token, ...body });
       return {
-        wsPath: `/ws/live/monitor?token=${encodeURIComponent(token)}`,
+        wsPath:
+          body.stage === "post"
+            ? `/ws/live/monitor/processed?token=${encodeURIComponent(token)}`
+            : `/ws/live/monitor?token=${encodeURIComponent(token)}`,
         rate: body.rate,
         channels: 2,
         mic: body.mic,
+        stage: body.stage,
       };
     },
   );

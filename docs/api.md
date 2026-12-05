@@ -96,7 +96,10 @@ and, for signed-in users, the full `playout:state`. Events then arrive as `{ "ty
   `events:updated`, `live:status`, `live:session`, `alerts:new`, `alerts:resolved`, `alerts:ack`,
   `requests:new`, `requests:updated`, `stats:listeners`, `media:imported`, `media:scan-done`.
 
-`/ws/live` is the browser live studio's PCM uplink (ADR 0004); it needs `live:broadcast`.
+`/ws/live` is the browser live studio's PCM uplink (ADR 0004); it needs `live:broadcast`. The
+direct monitor reads PCM from `/ws/live/monitor` (the mix before Stereo Tool) or
+`/ws/live/monitor/processed` (its processed output, no Icecast hop), with one-time tokens from
+`POST /api/studio/monitor`.
 
 ## Health and monitoring
 
@@ -164,45 +167,46 @@ and, for signed-in users, the full `playout:state`. Events then arrive as `{ "ty
 
 ### Playout, live studio, events, triggers
 
-| Method | Path                        | Permission              | Purpose                                          |
-| ------ | --------------------------- | ----------------------- | ------------------------------------------------ |
-| GET    | `/api/playout/state`        | `playout:view`          | Full playout state                               |
-| POST   | `/api/playout/skip`         | `playout:control`       | Skip current                                     |
-| POST   | `/api/playout/pause`        | `playout:control`       | Pause output                                     |
-| POST   | `/api/playout/resume`       | `playout:control`       | Resume output                                    |
-| POST   | `/api/playout/stop`         | `playout:control`       | Stop automation                                  |
-| POST   | `/api/playout/play`         | `playout:control`       | Start automation                                 |
-| POST   | `/api/playout/replay-last`  | `playout:control`       | Replay last track                                |
-| POST   | `/api/playout/seek`         | `playout:control`       | Seek current                                     |
-| GET    | `/api/playout/queue`        | `playout:view`          | Upcoming queue                                   |
-| POST   | `/api/playout/queue/move`   | `playout:control`       | Reorder queue                                    |
-| DELETE | `/api/playout/queue/:uid`   | `playout:control`       | Remove queue item                                |
-| POST   | `/api/playout/queue/insert` | `playout:control`       | Insert media into the queue                      |
-| POST   | `/api/playout/queue/jump`   | `playout:control`       | Jump to a queued item                            |
-| POST   | `/api/playout/play-now`     | `playout:control`       | Interrupt / play-now (stinger, ad, jingle, news) |
-| POST   | `/api/playout/voice-over`   | `playout:control`       | Play a voice-over over the music (ducked)        |
-| PATCH  | `/api/playout/fader`        | `playout:control`       | Master fader (0–1.5)                             |
-| POST   | `/api/playout/monitor`      | `playout:control`       | Monitor on/off                                   |
-| POST   | `/api/playout/emergency`    | `playout:control`       | Trigger or clear emergency mode                  |
-| GET    | `/api/playout/history`      | `playout:view`          | Recently played                                  |
-| POST   | `/api/live/start`           | `live:broadcast`        | Start a live session                             |
-| POST   | `/api/live/stop`            | `live:broadcast`        | Stop the live session                            |
-| POST   | `/api/live/mode`            | `live:broadcast`        | Switch duck/takeover                             |
-| POST   | `/api/live/gain`            | `live:broadcast`        | Live input gain (dB)                             |
-| GET    | `/api/live/status`          | `playout:view`          | Live status                                      |
-| GET    | `/api/live/recordings`      | `recordings:manage`     | List recordings                                  |
-| GET    | `/api/live/recordings/:id`  | `recordings:manage`     | Download a recording                             |
-| DELETE | `/api/live/recordings/:id`  | `recordings:manage`     | Delete a recording                               |
-| GET    | `/api/live/sessions`        | `stats:view`            | DJ shift reports (own sessions for DJs)          |
-| GET    | `/api/events`               | `schedule:view`         | List events                                      |
-| POST   | `/api/events`               | `events:manage`         | Create event                                     |
-| PATCH  | `/api/events/:id`           | `events:manage`         | Update event                                     |
-| DELETE | `/api/events/:id`           | `events:manage`         | Delete a non-active event                        |
-| POST   | `/api/events/:id/start`     | `events:manage`         | Start event now                                  |
-| POST   | `/api/events/:id/stop`      | `events:manage`         | Stop event                                       |
-| GET    | `/api/admin/triggers`       | `settings:manage`       | List trigger mappings                            |
-| PUT    | `/api/admin/triggers`       | `settings:manage`       | Replace trigger mappings                         |
-| POST   | `/api/triggers/:id`         | API key `triggers:fire` | Fire a trigger (API key scope triggers:fire)     |
+| Method | Path                        | Permission              | Purpose                                                 |
+| ------ | --------------------------- | ----------------------- | ------------------------------------------------------- |
+| GET    | `/api/playout/state`        | `playout:view`          | Full playout state                                      |
+| POST   | `/api/playout/skip`         | `playout:control`       | Skip current                                            |
+| POST   | `/api/playout/pause`        | `playout:control`       | Pause output                                            |
+| POST   | `/api/playout/resume`       | `playout:control`       | Resume output                                           |
+| POST   | `/api/playout/stop`         | `playout:control`       | Stop automation                                         |
+| POST   | `/api/playout/play`         | `playout:control`       | Start automation                                        |
+| POST   | `/api/playout/replay-last`  | `playout:control`       | Replay last track                                       |
+| POST   | `/api/playout/seek`         | `playout:control`       | Seek current                                            |
+| GET    | `/api/playout/queue`        | `playout:view`          | Upcoming queue                                          |
+| POST   | `/api/playout/queue/move`   | `playout:control`       | Reorder queue                                           |
+| DELETE | `/api/playout/queue/:uid`   | `playout:control`       | Remove queue item                                       |
+| POST   | `/api/playout/queue/insert` | `playout:control`       | Insert media into the queue                             |
+| POST   | `/api/playout/queue/jump`   | `playout:control`       | Jump to a queued item                                   |
+| POST   | `/api/playout/play-now`     | `playout:control`       | Interrupt / play-now (stinger, ad, jingle, news)        |
+| POST   | `/api/playout/voice-over`   | `playout:control`       | Play a voice-over over the music (ducked)               |
+| PATCH  | `/api/playout/fader`        | `playout:control`       | Master fader (0–1.5)                                    |
+| POST   | `/api/playout/monitor`      | `playout:control`       | Monitor on/off                                          |
+| POST   | `/api/studio/monitor`       | `playout:view`          | One-time token for the direct monitor (pre/post ST PCM) |
+| POST   | `/api/playout/emergency`    | `playout:control`       | Trigger or clear emergency mode                         |
+| GET    | `/api/playout/history`      | `playout:view`          | Recently played                                         |
+| POST   | `/api/live/start`           | `live:broadcast`        | Start a live session                                    |
+| POST   | `/api/live/stop`            | `live:broadcast`        | Stop the live session                                   |
+| POST   | `/api/live/mode`            | `live:broadcast`        | Switch duck/takeover                                    |
+| POST   | `/api/live/gain`            | `live:broadcast`        | Live input gain (dB)                                    |
+| GET    | `/api/live/status`          | `playout:view`          | Live status                                             |
+| GET    | `/api/live/recordings`      | `recordings:manage`     | List recordings                                         |
+| GET    | `/api/live/recordings/:id`  | `recordings:manage`     | Download a recording                                    |
+| DELETE | `/api/live/recordings/:id`  | `recordings:manage`     | Delete a recording                                      |
+| GET    | `/api/live/sessions`        | `stats:view`            | DJ shift reports (own sessions for DJs)                 |
+| GET    | `/api/events`               | `schedule:view`         | List events                                             |
+| POST   | `/api/events`               | `events:manage`         | Create event                                            |
+| PATCH  | `/api/events/:id`           | `events:manage`         | Update event                                            |
+| DELETE | `/api/events/:id`           | `events:manage`         | Delete a non-active event                               |
+| POST   | `/api/events/:id/start`     | `events:manage`         | Start event now                                         |
+| POST   | `/api/events/:id/stop`      | `events:manage`         | Stop event                                              |
+| GET    | `/api/admin/triggers`       | `settings:manage`       | List trigger mappings                                   |
+| PUT    | `/api/admin/triggers`       | `settings:manage`       | Replace trigger mappings                                |
+| POST   | `/api/triggers/:id`         | API key `triggers:fire` | Fire a trigger (API key scope triggers:fire)            |
 
 ### Media library and playlists
 
@@ -268,11 +272,11 @@ and, for signed-in users, the full `playout:state`. Events then arrive as `{ "ty
 | GET    | `/api/alerts`                 | `alerts:view`       | Alerts (active/history)                     |
 | POST   | `/api/alerts/:id/ack`         | `alerts:ack`        | Acknowledge                                 |
 | POST   | `/api/alerts/test`            | `settings:manage`   | Send a test alert through every channel     |
+| GET    | `/api/stats/summary`          | `stats:view`        | Tiles: listeners now/peak/avg, plays, live  |
 | GET    | `/api/stats/listeners`        | `stats:view`        | Listener series + per-mount breakdown       |
 | GET    | `/api/stats/history`          | `stats:view`        | Played history                              |
 | GET    | `/api/stats/airplay`          | `stats:view`        | Airplay analytics                           |
 | GET    | `/api/stats/export`           | `stats:view`        | CSV export (history                         | listeners | airplay | shifts) |
-| GET    | `/api/stats/summary`          | `stats:view`        | Tiles: listeners now/peak/avg, plays, live  |
 | GET    | `/api/settings`               | `settings:view`     | Station + typed settings                    |
 | PATCH  | `/api/settings`               | `settings:manage`   | Update settings and/or station branding     |
 | GET    | `/api/settings/audio`         | `settings:view`     | audio settings                              |

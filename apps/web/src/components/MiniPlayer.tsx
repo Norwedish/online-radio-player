@@ -47,6 +47,7 @@ export function MiniPlayer() {
   const muted = usePlayer((s) => s.muted);
   const monStatus = useMonitor((s) => s.status);
   const monVolume = useMonitor((s) => s.volume);
+  const monFeed = useMonitor((s) => s.feed);
   const [direct, setDirect] = useState(() => localStorage.getItem(SOURCE_KEY) === "direct");
   const lastMonVolume = useRef(monVolume || 0.8);
   // Automation's track, or in manual mode the studio player that is on air.
@@ -125,7 +126,13 @@ export function MiniPlayer() {
               ? "Listen to the direct studio feed"
               : "Listen to the stream"
         }
-        title={showDirect ? "Direct studio feed (before Stereo Tool)" : "Processed listener stream"}
+        title={
+          showDirect
+            ? monFeed === "post"
+              ? "Processed feed (after Stereo Tool, no Icecast hop)"
+              : "Direct studio feed (before Stereo Tool)"
+            : "Processed listener stream"
+        }
         className={cx(
           "flex size-7 shrink-0 items-center justify-center rounded",
           active

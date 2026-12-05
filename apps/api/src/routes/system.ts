@@ -284,6 +284,8 @@ export async function systemRoutes(
   app.get("/ws/live", { websocket: true }, relayLive("/live"));
   // Studio monitor (pre-Stereo Tool PCM to the browser).
   app.get("/ws/live/monitor", { websocket: true }, relayLive("/live/monitor"));
+  // Studio monitor, post-Stereo Tool (the processed signal, no Icecast hop).
+  app.get("/ws/live/monitor/processed", { websocket: true }, relayLive("/live/monitor/processed"));
 
   /* ── WebSocket hub (§6.8) ──────────────────────────────────────────── */
   app.get("/ws", { websocket: true }, (socket, req) => {

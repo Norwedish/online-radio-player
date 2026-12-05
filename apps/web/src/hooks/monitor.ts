@@ -1,8 +1,10 @@
 /**
- * Direct studio monitor: the mix *before* Stereo Tool, as raw PCM over a
- * WebSocket from the playout worker, played by an AudioWorklet jitter buffer
- * (~150 ms instead of the stream's seconds). App-wide like hooks/player.ts:
- * it keeps playing while you move between pages.
+ * Direct studio monitor: raw PCM over a WebSocket from the playout worker,
+ * played by an AudioWorklet jitter buffer (~150 ms instead of the stream's
+ * seconds). Two taps: the mix *before* Stereo Tool ("pre") or its *processed*
+ * output after it ("post" — what listeners get, minus the Icecast hop, with
+ * Stereo Tool's processing delay). App-wide like hooks/player.ts: it keeps
+ * playing while you move between pages.
  */
 import { useSyncExternalStore } from "react";
 import { post } from "../lib/api";
@@ -10,10 +12,14 @@ import type { StereoLevels } from "../lib/types";
 import { claimAudio, releaseAudio } from "./audio-focus";
 
 export type MonitorStatus = "idle" | "connecting" | "playing" | "reconnecting" | "error";
+/** Which tap the monitor listens to (see hooks/monitor.ts header). */
+export type MonitorFeed = "pre" | "post";
 
 export interface MonitorSnapshot {
   status: MonitorStatus;
-  /** Include the live mic (you hear yourself delayed) — off by default. */
+  /** pre = the mix before Stereo Tool, post = its processed output. */
+  feed: MonitorFeed;
+  /** Include the live mic (you hear yourself delayed) — pre feeds only. */
   mic: boolean;
   rate: 48000 | 24000;
   /** Jitter buffer target. Lower = less delay, more risk of dropouts. */
@@ -47,6 +53,7 @@ function loadPrefs(): Partial<MonitorSnapshot> {
 const p = loadPrefs();
 let snapshot: MonitorSnapshot = {
   status: "idle",
+  feed: p.feed === "post" ? "post" : "pre",
   mic: p.mic === true,
   rate: p.rate === 24000 ? 24000 : 48000,
   latencyMs: typeof p.latencyMs === "number" ? p.latencyMs : 150,
@@ -62,10 +69,10 @@ const subscribers = new Set<() => void>();
 
 function set(patch: Partial<MonitorSnapshot>): void {
   snapshot = { ...snapshot, ...patch };
-  if (["mic", "rate", "latencyMs", "volume", "sinkId"].some((k) => k in patch)) {
+  if (["feed", "mic", "rate", "latencyMs", "volume", "sinkId"].some((k) => k in patch)) {
     try {
-      const { mic, rate, latencyMs, volume, sinkId } = snapshot;
-      localStorage.setItem(KEY, JSON.stringify({ mic, rate, latencyMs, volume, sinkId }));
+      const { feed, mic, rate, latencyMs, volume, sinkId } = snapshot;
+      localStorage.setItem(KEY, JSON.stringify({ feed, mic, rate, latencyMs, volume, sinkId }));
     } catch {
       // storage unavailable: preferences last for this visit
     }
@@ -112,6 +119,7 @@ async function connect(): Promise<void> {
     const res = await post<{ wsPath: string; rate: number }>("/api/studio/monitor", {
       mic: snapshot.mic,
       rate: snapshot.rate,
+      stage: snapshot.feed,
     });
     if (mine !== session || !wanted) return;
     const c: SinkContext = new AudioContext({ sampleRate: res.rate, latencyHint: "interactive" });
@@ -210,6 +218,12 @@ export function toggleMonitor(): void {
 /** Changing mic or quality needs a new feed from the worker. */
 export function setMonitorMic(mic: boolean): void {
   set({ mic });
+  if (wanted) startMonitor();
+}
+
+/** Switching taps (pre/post Stereo Tool) needs a new token and feed. */
+export function setMonitorFeed(feed: MonitorFeed): void {
+  set({ feed });
   if (wanted) startMonitor();
 }
 
