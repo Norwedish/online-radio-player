@@ -248,6 +248,7 @@ direct monitor reads PCM from `/ws/live/monitor` (the mix before Stereo Tool) or
 | GET    | `/api/schedule`                     | `schedule:view`   | 24h grid + overrides + plan status             |
 | PATCH  | `/api/schedule/:hour`               | `schedule:manage` | Update hour override/lock/live or its playlist |
 | POST   | `/api/schedule/fallback-mode`       | `schedule:manage` | Toggle fallback (decades + news) mode          |
+| POST   | `/api/schedule/christmas-mode`      | `schedule:manage` | Toggle Christmas news mode (news + Christmas playlist) |
 | POST   | `/api/schedule/generate`            | `schedule:manage` | Generate plans (or dry-run preview)            |
 | GET    | `/api/schedule/template`            | `schedule:view`   | Hour template + generator settings             |
 | PATCH  | `/api/schedule/template`            | `schedule:manage` | Update hour template / generator settings      |

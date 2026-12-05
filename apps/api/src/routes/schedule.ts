@@ -60,7 +60,14 @@ export async function scheduleRoutes(app: FastifyInstance, ctx: AppContext): Pro
           isCurrent: date === now.date && hour === now.hour,
         };
       });
-      return { date, timezone: generator.tz, fallbackMode: generator.fallbackMode(), now, hours };
+      return {
+        date,
+        timezone: generator.tz,
+        fallbackMode: generator.fallbackMode(),
+        christmasMode: generator.christmasMode(),
+        now,
+        hours,
+      };
     },
   );
 
@@ -132,6 +139,34 @@ export async function scheduleRoutes(app: FastifyInstance, ctx: AppContext): Pro
         });
       return {
         fallbackMode: body.enabled,
+        regenerated: result?.plans.filter((p) => !p.skipped).length ?? 0,
+      };
+    },
+  );
+
+  app.post(
+    "/api/schedule/christmas-mode",
+    {
+      preHandler: guard("schedule:manage"),
+      config: { summary: "Toggle Christmas news mode (news + Christmas playlist)", tags: ["schedule"] },
+    },
+    async (req) => {
+      const body = parse(
+        z.object({ enabled: z.boolean(), regenerate: z.boolean().default(true) }),
+        req.body,
+      );
+      generator.setChristmasMode(body.enabled);
+      audit(ctx, req, "schedule.christmas_mode", null, null, body);
+      const result = body.regenerate ? generator.generate({ runType: "christmas-toggle" }) : null;
+      // S4: the grid shows the mode, so announce it even when no hour was regenerated.
+      if (!result?.plans.some((p) => !p.skipped))
+        ctx.bus.publish("playout", "plans:changed", {
+          date: stationNow(generator.tz).date,
+          hours: [],
+        });
+      return {
+        christmasMode: body.enabled,
+        fallbackMode: generator.fallbackMode(),
         regenerated: result?.plans.filter((p) => !p.skipped).length ?? 0,
       };
     },

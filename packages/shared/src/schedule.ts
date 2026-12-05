@@ -78,6 +78,7 @@ export const SCHEDULE_KEYS = {
   templateBase: "template.base",
   templateOverrides: "template.overrides",
   fallbackMode: "fallback_mode",
+  christmasMode: "christmas_mode",
 } as const;
 
 /** Playlist naming conventions kept from playlist_maker. */
@@ -101,3 +102,5 @@ export const GENERAL_PLAYLIST = "General";
 export const NEWS_PLAYLIST = "Nieuws";
 export const JINGLES_PLAYLIST = "Jingles";
 export const EMERGENCY_PLAYLIST = "Emergency";
+/** Music source of christmas news mode (news at :00/:30 + this playlist all day). */
+export const CHRISTMAS_PLAYLIST = "Christmas";

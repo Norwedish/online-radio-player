@@ -180,6 +180,43 @@ describe("GeneratorService (M3.4–M3.7)", () => {
       n.plans[0]!.items.filter((i) => i.kind === "music").every((i) => i.playlistId === pm3),
     ).toBe(true);
   });
+
+  it("christmas mode keeps news at :00/:30 and takes music from the Christmas playlist", () => {
+    addMedia(60, "Christmas", "xmas");
+    service.setChristmasMode(true);
+    const r = service.generate({ date: "2030-05-02", hours: [3], nowMs: at("2030-05-01", 12) });
+    expect(r.plans[0]!.items.filter((i) => i.kind === "news").map((i) => i.startSeconds)).toEqual(
+      [0, 1800],
+    );
+    const xmas = env.repos.playlists.getByName("Christmas")!.id;
+    expect(
+      r.plans[0]!.items.filter((i) => i.kind === "music").every((i) => i.playlistId === xmas),
+    ).toBe(true);
+    expect(env.repos.schedule.runs(1)[0]).toMatchObject({ mode: "christmas_news" });
+  });
+
+  it("christmas mode falls back to General (with an alert) while the playlist is empty", () => {
+    service.setChristmasMode(true);
+    const r = service.generate({ date: "2030-05-02", hours: [3], nowMs: at("2030-05-01", 12) });
+    expect(alerts.some((a) => a.type === "christmas_playlist_empty")).toBe(true);
+    const general = env.repos.playlists.getByName("General")!.id;
+    expect(
+      r.plans[0]!.items.filter((i) => i.kind === "music").every((i) => i.playlistId === general),
+    ).toBe(true);
+    service.setChristmasMode(false);
+  });
+
+  it("christmas and fallback mode are mutually exclusive", () => {
+    service.setChristmasMode(true);
+    service.setFallbackMode(true);
+    expect(service.christmasMode()).toBe(false);
+    service.setChristmasMode(true);
+    expect(service.fallbackMode()).toBe(false);
+    expect(service.programMode()).toBe("christmas_news");
+    service.setFallbackMode(false);
+    service.setChristmasMode(false);
+    expect(service.programMode()).toBe("normal");
+  });
 });
 
 describe("GeneratorScheduler triggers (M3.5)", () => {

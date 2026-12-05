@@ -105,7 +105,7 @@ export default function Playlists() {
     <>
       <PageHeader
         title="Playlists"
-        description="Each [PM] HH:00 playlist feeds one hour. Decades and General are the fallback-mode pool; Nieuws holds the news files."
+        description="Each [PM] HH:00 playlist feeds one hour. Decades and General are the fallback-mode pool, Christmas the christmas-mode pool; Nieuws holds the news files."
         actions={
           manage ? (
             <Button onClick={() => setCreating(true)}>

@@ -1,10 +1,12 @@
 /**
  * Seed (PLAN M1.3): default station, 24 `[PM] HH:00` playlists + schedule
- * slots, decade playlists, General, Nieuws, Jingles, Emergency placeholder,
- * default schedule settings/template and the bootstrap admin. Idempotent.
+ * slots, decade playlists, General, Nieuws, Jingles, Christmas, Emergency
+ * placeholder, default schedule settings/template and the bootstrap admin.
+ * Idempotent.
  */
 import type Database from "better-sqlite3";
 import {
+  CHRISTMAS_PLAYLIST,
   DECADE_PLAYLISTS,
   DEFAULT_TEMPLATE,
   EMERGENCY_PLAYLIST,
@@ -130,6 +132,7 @@ export async function seedDatabase(
     ensurePlaylist(GENERAL_PLAYLIST, "general", 200);
     ensurePlaylist(NEWS_PLAYLIST, "news", 300);
     ensurePlaylist(JINGLES_PLAYLIST, "jingle", 400, { isJingle: true });
+    ensurePlaylist(CHRISTMAS_PLAYLIST, "general", 500);
     ensurePlaylist(EMERGENCY_PLAYLIST, "general", 900, { enabled: false });
 
     const startDate = options.slotStartDate ?? "2020-01-01";
@@ -145,6 +148,7 @@ export async function seedDatabase(
       [SCHEDULE_KEYS.templateBase]: DEFAULT_TEMPLATE,
       [SCHEDULE_KEYS.templateOverrides]: {},
       [SCHEDULE_KEYS.fallbackMode]: false,
+      [SCHEDULE_KEYS.christmasMode]: false,
     };
     for (const [key, value] of Object.entries(scheduleDefaults)) {
       const sentinel = Symbol("missing");

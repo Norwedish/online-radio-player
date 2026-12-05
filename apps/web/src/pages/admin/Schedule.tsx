@@ -46,6 +46,7 @@ interface ScheduleResponse {
   date: string;
   timezone: string;
   fallbackMode: boolean;
+  christmasMode: boolean;
   hours: HourRow[];
 }
 
@@ -70,7 +71,10 @@ function PlanView({ date, hour, onClose }: { date: string; hour: number; onClose
           <p className="mb-3 text-sm text-muted">
             {mmss(plan.data.plan.total_seconds)} total · from{" "}
             {plan.data.plan.pools.join(", ") || "–"}{" "}
-            {plan.data.plan.mode === "fallback" ? <Badge tone="warn">fallback mode</Badge> : null}
+            {plan.data.plan.mode === "fallback" ? <Badge tone="warn">fallback mode</Badge> : null}{" "}
+            {plan.data.plan.mode === "christmas_news" ? (
+              <Badge tone="good">christmas news mode</Badge>
+            ) : null}
           </p>
           {plan.data.plan.warnings.length ? (
             <ul className="mb-3 list-disc pl-5 text-sm text-tally">
@@ -181,6 +185,23 @@ export default function Schedule() {
                       toast.success(
                         v
                           ? "Fallback mode on; upcoming hours regenerated"
+                          : "Back to the hourly playlists",
+                      );
+                      void refresh();
+                    } catch (e) {
+                      toast.error(errorMessage(e));
+                    }
+                  }}
+                />
+                <Toggle
+                  checked={Boolean(d?.christmasMode)}
+                  label="Christmas mode (news + Christmas playlist)"
+                  onChange={async (v) => {
+                    try {
+                      await post("/api/schedule/christmas-mode", { enabled: v });
+                      toast.success(
+                        v
+                          ? "Christmas mode on; upcoming hours regenerated"
                           : "Back to the hourly playlists",
                       );
                       void refresh();

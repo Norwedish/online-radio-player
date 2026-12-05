@@ -42,7 +42,7 @@ describe("seed (M1.3)", () => {
     const names = repos.playlists.list().map((p) => p.name);
     expect(names).toContain("[PM] 00:00");
     expect(names).toContain("[PM] 23:00");
-    for (const n of ["00s", "90s", "General", "Nieuws", "Jingles", "Emergency"])
+    for (const n of ["00s", "90s", "General", "Nieuws", "Jingles", "Christmas", "Emergency"])
       expect(names).toContain(n);
     const admin = repos.users.findByLogin("admin")!;
     expect(admin.role).toBe("admin");

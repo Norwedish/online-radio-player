@@ -39,9 +39,9 @@ playlists**: a file is added to every playlist whose name matches a folder on it
 ```text
 media/
   [PM] 07:00/   → the 07:00 hour playlist        80s/ … 90s/  → decade playlists (fallback mode)
-  General/      → general rotation (fills gaps)  Jingles/     → jingles, stingers, sweepers
-  Nieuws/       → news bulletins                 Emergency/   → emergency-loop.mp3
-  Inbox/        → watch folder + web uploads (auto-imported)
+  General/      → general rotation (fills gaps)  Christmas/  → Christmas playlist (christmas mode)
+  Nieuws/       → news bulletins                 Jingles/    → jingles, stingers, sweepers
+  Emergency/    → emergency-loop.mp3             Inbox/      → watch folder + web uploads (auto-imported)
 ```
 
 - **Scan**: _Media library → Scan library_ (also runs from the CLI). New and changed files are
@@ -98,6 +98,11 @@ The station runs a fixed grid of **24 one-hour slots**, each fed by its own play
   whenever an upcoming hour lacks a plan. **Generate** (with _dry run_ preview) rebuilds on
   demand; the on-air hour and past hours are never rewritten. _Runs_ shows what each run did.
 - **Fallback mode** draws from the decade playlists + General when hour playlists are thin.
+- **Christmas mode** (one switch): news stays locked at :00/:30 while every music block draws from
+  the **Christmas** playlist — put tracks in the `Christmas/` media folder (or the playlist in the
+  admin UI) and future hours are rebuilt on the next generate run. Until the playlist has music it
+  falls back to General (and raises an alert), so nothing ever goes silent. Fallback and Christmas
+  mode are mutually exclusive: enabling one switches the other off.
 - **Boundary log**: how each :00/:30 news join went (cut, let finish, early/late news) and by how
   much. The tolerance is _Settings → Audio → Boundary tolerance_ (default 45 s).
 

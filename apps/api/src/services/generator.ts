@@ -1,9 +1,10 @@
 /**
  * Generator service (PLAN M3.4–M3.7): resolves station time, applies guards,
  * builds candidate pools from the hour playlist (or decades + General in
- * fallback mode), seeds separation from recent plans and airplay, persists
- * plans, and logs `generator_runs`. Also hosts the 23:00 / 00:05 triggers,
- * the 5-minute news reprocess and the 5-minute integrity check.
+ * fallback mode, or the Christmas playlist in christmas news mode), seeds
+ * separation from recent plans and airplay, persists plans, and logs
+ * `generator_runs`. Also hosts the 23:00 / 00:05 triggers, the 5-minute news
+ * reprocess and the 5-minute integrity check.
  */
 import {
   addDays,
@@ -20,6 +21,7 @@ import {
 } from "@radio/core";
 import type { MediaRow, Repositories } from "@radio/db";
 import {
+  CHRISTMAS_PLAYLIST,
   DECADE_PLAYLISTS,
   DEFAULT_TEMPLATE,
   GENERAL_PLAYLIST,
@@ -98,6 +100,27 @@ export class GeneratorService {
 
   setFallbackMode(enabled: boolean): void {
     this.repos.schedule.setSetting(SCHEDULE_KEYS.fallbackMode, enabled);
+    if (enabled) this.repos.schedule.setSetting(SCHEDULE_KEYS.christmasMode, false);
+  }
+
+  /**
+   * Christmas news mode: news stays locked at :00/:30 while every music block
+   * draws from the Christmas playlist instead of the hourly playlists.
+   * Mutually exclusive with fallback mode.
+   */
+  christmasMode(): boolean {
+    return this.repos.schedule.getSetting<boolean>(SCHEDULE_KEYS.christmasMode, false);
+  }
+
+  setChristmasMode(enabled: boolean): void {
+    this.repos.schedule.setSetting(SCHEDULE_KEYS.christmasMode, enabled);
+    if (enabled) this.repos.schedule.setSetting(SCHEDULE_KEYS.fallbackMode, false);
+  }
+
+  /** The program mode recorded on runs and plan snapshots. */
+  programMode(): "normal" | "fallback" | "christmas_news" {
+    if (this.christmasMode()) return "christmas_news";
+    return this.fallbackMode() ? "fallback" : "normal";
   }
 
   template(): TemplateBlock[] {
@@ -179,7 +202,8 @@ export class GeneratorService {
     const playlists = this.repos.playlists.list();
     const byName = new Map(playlists.map((p) => [p.name, p]));
     let names: string[];
-    if (settings.fallback_mode) names = [...DECADE_PLAYLISTS, GENERAL_PLAYLIST];
+    if (this.christmasMode()) names = [CHRISTMAS_PLAYLIST];
+    else if (settings.fallback_mode) names = [...DECADE_PLAYLISTS, GENERAL_PLAYLIST];
     else {
       const slot = this.repos.schedule.slotFor(date, hour, isoWeekday(date));
       names = [
@@ -280,7 +304,7 @@ export class GeneratorService {
     const date = req.date ?? now.date;
     const hours = req.hours ?? Array.from({ length: 24 }, (_, h) => h);
     const settings = this.settings();
-    const mode = settings.fallback_mode ? "fallback" : "normal";
+    const mode = this.programMode();
     const runId = req.dryRun
       ? null
       : this.repos.schedule.startRun(
@@ -291,6 +315,16 @@ export class GeneratorService {
         );
     const plays = this.repos.history.playCounts(new Date(nowMs - 7 * 86_400_000).toISOString());
     const sep = this.separation(settings, date, new Set(hours.map((h) => `${date}:${h}`)));
+    if (mode === "christmas_news") {
+      const christmas = this.repos.playlists.getByName(CHRISTMAS_PLAYLIST);
+      const tracks = christmas ? this.repos.playlists.pool([christmas.id]).length : 0;
+      if (tracks === 0)
+        this.alert({
+          type: "christmas_playlist_empty",
+          severity: "warning",
+          message: `Christmas news mode is on but the "${CHRISTMAS_PLAYLIST}" playlist is empty — music falls back to ${GENERAL_PLAYLIST} until Christmas tracks are added`,
+        });
+    }
     const plans: PlanPreview[] = [];
     const warnings: string[] = [];
     const changed: { date: string; hour: number }[] = [];
