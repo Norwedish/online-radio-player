@@ -99,7 +99,7 @@ const stereotoolSchema = z
   .object({
     enabled: z.boolean().default(true),
     binary: pathValue("stereotool_cmd path"),
-    preset: pathValue("Preset .sds path"),
+    preset: pathValue("Preset .sts path"),
     license: pathValue("Stereo Tool license .lic path"),
     edition: z
       .union([z.literal("live"), z.literal("free"), z.literal("unknown")])

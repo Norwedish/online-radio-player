@@ -8,6 +8,7 @@ import { backupDatabase, listBackupFiles, type Repositories } from "@radio/db";
 import type { AppContext } from "../context.js";
 import { HttpError, actor, audit, guard, idParam, notFound, parse } from "../http.js";
 import { SETTING_DEFINITIONS } from "../services/settings.js";
+import { readStereoToolWebUi } from "../services/stereotool-web.js";
 
 function csvCell(v: unknown): string {
   const s = v === null || v === undefined ? "" : String(v);
@@ -521,6 +522,8 @@ export async function operationsRoutes(app: FastifyInstance, ctx: AppContext): P
               : "none",
         },
         status: ctx.worker.lastState?.stereotool ?? null,
+        /** Built-in web interface as configured in the preset (.sts); null if not in it. */
+        webUi: st.enabled && st.preset ? await readStereoToolWebUi(st.preset) : null,
       };
     },
   );

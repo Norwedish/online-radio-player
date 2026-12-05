@@ -17,11 +17,13 @@ import {
   Radio,
   Settings,
   Siren,
+  SlidersHorizontal,
   UserCog,
   Users,
 } from "lucide-react";
 import { useAuth } from "../hooks/auth";
 import { applyState, startLive, stopLive, useLive } from "../hooks/live";
+import { useStereoToolWebUi } from "../hooks/stereotool";
 import { get, post, errorMessage } from "../lib/api";
 import type { Permission, PlayoutState } from "../lib/types";
 import { StudioClock } from "./meters";
@@ -55,6 +57,15 @@ const NAV: { to: string; label: string; icon: typeof Radio; perm: Permission }[]
   { to: "/admin/users", label: "Users", icon: Users, perm: "users:manage" },
   { to: "/admin/settings", label: "Settings", icon: Settings, perm: "settings:view" },
 ];
+/** Shown only while Stereo Tool runs with its web interface on (see useStereoToolWebUi). */
+const STEREOTOOL_NAV = {
+  to: "/admin/stereotool",
+  label: "Stereo Tool",
+  icon: SlidersHorizontal,
+  perm: "settings:manage" as Permission,
+};
+/** Pages that fill the whole content area (no max width or padding). */
+const FULL_BLEED = ["/admin/stereotool"];
 
 /** Next locked item (news) start, or the next :00/:30. */
 export function nextBoundary(state: PlayoutState | null): number | null {
@@ -79,6 +90,9 @@ export function AdminShell() {
   const lastAlert = useLive((s) => s.lastAlert);
   const alertTick = useLive((s) => s.alertTick);
   const location = useLocation();
+  const stereoToolUi = useStereoToolWebUi();
+  const nav = stereoToolUi.available ? [...NAV, STEREOTOOL_NAV] : NAV;
+  const fullBleed = FULL_BLEED.includes(location.pathname);
 
   useEffect(() => {
     startLive();
@@ -141,29 +155,31 @@ export function AdminShell() {
           <span className="truncate font-display text-xl font-semibold tracking-wide">{name}</span>
         </div>
         <nav className="flex flex-col gap-0.5 p-2" aria-label="Main">
-          {NAV.filter((n) => can(n.perm)).map((n) => (
-            <NavLink
-              key={n.to}
-              to={n.to}
-              end={n.to === "/admin"}
-              className={({ isActive }) =>
-                cx(
-                  "flex items-center gap-3 rounded-md px-3 py-2 text-sm",
-                  isActive
-                    ? "bg-panel-2 text-legend"
-                    : "text-muted hover:bg-panel-2/60 hover:text-legend",
-                )
-              }
-            >
-              <n.icon className="size-4" aria-hidden />
-              {n.label}
-              {n.to === "/admin/alerts" && (alerts.data?.activeCount ?? 0) > 0 ? (
-                <span className="ml-auto rounded bg-clip px-1.5 text-xs text-white tnum">
-                  {alerts.data!.activeCount}
-                </span>
-              ) : null}
-            </NavLink>
-          ))}
+          {nav
+            .filter((n) => can(n.perm))
+            .map((n) => (
+              <NavLink
+                key={n.to}
+                to={n.to}
+                end={n.to === "/admin"}
+                className={({ isActive }) =>
+                  cx(
+                    "flex items-center gap-3 rounded-md px-3 py-2 text-sm",
+                    isActive
+                      ? "bg-panel-2 text-legend"
+                      : "text-muted hover:bg-panel-2/60 hover:text-legend",
+                  )
+                }
+              >
+                <n.icon className="size-4" aria-hidden />
+                {n.label}
+                {n.to === "/admin/alerts" && (alerts.data?.activeCount ?? 0) > 0 ? (
+                  <span className="ml-auto rounded bg-clip px-1.5 text-xs text-white tnum">
+                    {alerts.data!.activeCount}
+                  </span>
+                ) : null}
+              </NavLink>
+            ))}
         </nav>
         <div className="absolute inset-x-0 bottom-0 border-t border-line p-3">
           <NavLink
@@ -202,7 +218,7 @@ export function AdminShell() {
         />
       ) : null}
 
-      <div className="min-w-0">
+      <div className={cx("min-w-0", fullBleed && "flex h-dvh flex-col")}>
         <header className="sticky top-0 z-20 flex h-14 items-center gap-4 border-b border-line bg-desk/95 px-4 backdrop-blur">
           <button
             type="button"
@@ -258,7 +274,11 @@ export function AdminShell() {
             ) : null}
           </div>
         ) : null}
-        <main className="mx-auto max-w-[1400px] p-4 md:p-6">
+        <main
+          className={
+            fullBleed ? "flex min-h-0 flex-1 flex-col" : "mx-auto max-w-[1400px] p-4 md:p-6"
+          }
+        >
           <Outlet />
         </main>
       </div>

@@ -21,6 +21,7 @@ const Users = lazy(() => import("./pages/admin/Users"));
 const Settings = lazy(() => import("./pages/admin/Settings"));
 const Alerts = lazy(() => import("./pages/admin/Alerts"));
 const Account = lazy(() => import("./pages/admin/Account"));
+const StereoTool = lazy(() => import("./pages/admin/StereoTool"));
 const Listen = lazy(() => import("./pages/listen/Listen"));
 const PublicSchedule = lazy(() => import("./pages/listen/PublicSchedule"));
 
@@ -68,6 +69,7 @@ createRoot(document.getElementById("root")!).render(
                 <Route path="stats" element={<Stats />} />
                 <Route path="users" element={<Users />} />
                 <Route path="settings" element={<Settings />} />
+                <Route path="stereotool" element={<StereoTool />} />
                 <Route path="alerts" element={<Alerts />} />
                 <Route path="account" element={<Account />} />
               </Route>
