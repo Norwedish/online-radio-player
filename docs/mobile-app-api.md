@@ -166,7 +166,7 @@ All with `Authorization: Bearer rat_…`. Permissions are per role; the web cons
 | Emergency               | `POST /api/playout/emergency` `{ "action": "trigger" }` / `{ "action": "clear" }`                                                                                 |
 | Search the library      | `GET /api/media?q=queen&limit=20`                                                                                                                                 |
 | Artwork                 | `GET /api/media/{id}/artwork` (no auth needed)                                                                                                                    |
-| Waveform (cue editor)   | `GET /api/media/{id}/waveform?points=1000` → `{ points, rate, duration, peaks }`, `peaks` = interleaved int8 min/max pairs (100–4000 points, cached)              |
+| Waveform (cue editor)   | `GET /api/media/{id}/waveform?points=1000` → `{ points, rate, duration, peaks }`, `peaks` = interleaved int8 min/max pairs (100–16000 points, cached)             |
 | Live (DJs)              | `POST /api/live/start` `{ "mode": "duck" }` · `POST /api/live/mode` `{ "mode": "takeover" }` · `POST /api/live/stop`                                              |
 | Requests (moderation)   | `GET /api/requests` · `POST /api/requests/{id}/approve` · `/play-next` · `/reject`                                                                                |
 | Alerts                  | `GET /api/alerts?active=true` · `POST /api/alerts/{id}/ack`                                                                                                       |

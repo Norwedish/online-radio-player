@@ -11,7 +11,8 @@ import { join } from "node:path";
 export const WAVEFORM_RATE = 8_000;
 export const WAVEFORM_DEFAULT_POINTS = 1_000;
 export const WAVEFORM_MIN_POINTS = 100;
-export const WAVEFORM_MAX_POINTS = 4_000;
+/** High enough for a per-pixel envelope on a wide canvas (~75 points/s for a 3.5 min song). */
+export const WAVEFORM_MAX_POINTS = 16_000;
 const INT8_MAX = 127;
 const INT16_MAX = 32_768;
 
