@@ -46,6 +46,36 @@ export function parseStereoToolWebUi(sts: string): StereoToolWebUi | null {
   return found ? out : null;
 }
 
+/**
+ * Whether Stereo Tool's whitelist lets 127.0.0.1 in (the console proxy connects from there).
+ * Entries: "127.0.0.1", "127.*.*.*", "127.0.0.0/8", "127/8", comma separated. Null when the
+ * whitelist is empty (Stereo Tool's behaviour is then unknown).
+ */
+export function whitelistAllowsLoopback(whitelist: string | null): boolean | null {
+  const entries = (whitelist ?? "")
+    .split(",")
+    .map((e) => e.trim())
+    .filter(Boolean);
+  if (!entries.length) return null;
+  const ip = [127, 0, 0, 1];
+  return entries.some((entry) => {
+    if (entry.includes("/")) {
+      const [base, bitsText] = entry.split("/");
+      const bits = Number(bitsText);
+      const octets = base!.split(".").map(Number);
+      if (!Number.isInteger(bits) || bits < 0 || bits > 32 || octets.some((o) => !(o >= 0)))
+        return false;
+      const asInt = (o: number[]) => [0, 1, 2, 3].reduce((n, i) => n * 256 + (o[i] ?? 0), 0);
+      // Compare the first `bits` bits (division instead of >>> keeps it unsigned and allows /0).
+      const block = 2 ** (32 - bits);
+      return Math.floor(asInt(octets) / block) === Math.floor(asInt(ip) / block);
+    }
+    const parts = entry.split(".");
+    if (parts.length === 1 && parts[0] === "*") return true;
+    return parts.length === 4 && parts.every((p, i) => p === "*" || Number(p) === ip[i]);
+  });
+}
+
 /** Null when the preset is missing, unreadable or has no web interface settings. */
 export async function readStereoToolWebUi(presetPath: string): Promise<StereoToolWebUi | null> {
   try {

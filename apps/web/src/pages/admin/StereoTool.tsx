@@ -4,6 +4,12 @@ import { useStereoToolWebUi } from "../../hooks/stereotool";
 import { useLive } from "../../hooks/live";
 import { Empty, Spinner } from "../../components/ui";
 
+/**
+ * The API proxies this to Stereo Tool's web server on the playout host (127.0.0.1:<port>),
+ * on the console's own origin: works over HTTPS and stays behind the console login.
+ */
+const PROXY_URL = "/stereotool/";
+
 export default function StereoTool() {
   const { loading, stereoToolEnabled, webUi, available } = useStereoToolWebUi();
   const running = useLive((s) => s.state?.stereotool.running ?? false);
@@ -29,21 +35,14 @@ export default function StereoTool() {
       </div>
     );
 
-  // Stereo Tool serves plain HTTP on the playout host; the browser connects to it directly.
-  const url = `http://${window.location.hostname}:${webUi.port}/`;
-  const https = window.location.protocol === "https:";
-
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-3 border-b border-line px-4 py-2 text-sm">
         <span className="font-display text-base font-semibold">Stereo Tool</span>
         <span className="text-muted tnum">port {webUi.port}</span>
         {!running ? <span className="text-clip">Stereo Tool is not running</span> : null}
-        {webUi.whitelist ? (
-          <span className="hidden text-faint md:inline">whitelist {webUi.whitelist}</span>
-        ) : null}
         <a
-          href={url}
+          href={PROXY_URL}
           target="_blank"
           rel="noreferrer"
           className="ml-auto inline-flex items-center gap-1.5 text-muted hover:text-legend"
@@ -51,15 +50,16 @@ export default function StereoTool() {
           Open in new tab <ExternalLink className="size-3.5" aria-hidden />
         </a>
       </div>
-      {https ? (
+      {webUi.loopbackAllowed === false ? (
         <p className="border-b border-line bg-tally/10 px-4 py-2 text-sm">
-          The console runs over HTTPS and Stereo Tool's web interface over HTTP, so the browser
-          blocks it inside this page. Use “Open in new tab”.
+          The preset's whitelist (<code>{webUi.whitelist}</code>) does not include{" "}
+          <code>127.0.0.1</code>. The console reaches Stereo Tool from there, so add it to the
+          whitelist (for example <code>{webUi.whitelist}, 127.0.0.1</code>).
         </p>
       ) : null}
       <iframe
         title="Stereo Tool web interface"
-        src={url}
+        src={PROXY_URL}
         className="min-h-0 w-full flex-1 bg-white"
       />
     </div>

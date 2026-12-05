@@ -7,6 +7,8 @@ export interface StereoToolWebUi {
   enabled: boolean;
   port: number | null;
   whitelist: string | null;
+  /** Whether the whitelist lets the console's proxy (127.0.0.1) in; null = no whitelist. */
+  loopbackAllowed: boolean | null;
 }
 
 /**

@@ -17,6 +17,8 @@ export default defineConfig({
       "/metrics": api,
       "/ws/live": { target: live, ws: true, rewrite: (p) => p.replace(/^\/ws\/live/, "/live") },
       "/ws": { target: api.replace(/^http/, "ws"), ws: true },
+      // Stereo Tool's web interface, proxied by the API (HTTP and its WebSockets).
+      "/stereotool": { target: api, ws: true },
       // Same-origin audio for the dev listener page → Icecast (nginx does this in production).
       "/stream": {
         target: icecast,

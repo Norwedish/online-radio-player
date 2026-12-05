@@ -8,7 +8,7 @@ import { backupDatabase, listBackupFiles, type Repositories } from "@radio/db";
 import type { AppContext } from "../context.js";
 import { HttpError, actor, audit, guard, idParam, notFound, parse } from "../http.js";
 import { SETTING_DEFINITIONS } from "../services/settings.js";
-import { readStereoToolWebUi } from "../services/stereotool-web.js";
+import { readStereoToolWebUi, whitelistAllowsLoopback } from "../services/stereotool-web.js";
 
 function csvCell(v: unknown): string {
   const s = v === null || v === undefined ? "" : String(v);
@@ -502,6 +502,7 @@ export async function operationsRoutes(app: FastifyInstance, ctx: AppContext): P
     },
     async () => {
       const st = ctx.config.stereotool;
+      const webUi = st.enabled && st.preset ? await readStereoToolWebUi(st.preset) : null;
       return {
         config: {
           enabled: st.enabled,
@@ -522,8 +523,13 @@ export async function operationsRoutes(app: FastifyInstance, ctx: AppContext): P
               : "none",
         },
         status: ctx.worker.lastState?.stereotool ?? null,
-        /** Built-in web interface as configured in the preset (.sts); null if not in it. */
-        webUi: st.enabled && st.preset ? await readStereoToolWebUi(st.preset) : null,
+        /**
+         * Built-in web interface as configured in the preset (.sts); null if not in it.
+         * Reached through the console at /stereotool/, which connects from 127.0.0.1.
+         */
+        webUi: webUi
+          ? { ...webUi, loopbackAllowed: whitelistAllowsLoopback(webUi.whitelist) }
+          : null,
       };
     },
   );

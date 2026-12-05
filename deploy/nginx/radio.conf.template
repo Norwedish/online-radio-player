@@ -41,6 +41,26 @@ server {
         proxy_read_timeout 600s;
     }
 
+    # Stereo Tool's web interface, proxied by the API (admin login) to 127.0.0.1:<port from
+    # the preset>, and shown framed in the console. Stereo Tool's own pages need inline
+    # scripts and styles, so this location has its own CSP; it may still be framed only by
+    # the console itself. (add_header here replaces the server-level headers.)
+    location ^~ /stereotool/ {
+        proxy_pass http://127.0.0.1:__API_PORT__;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 3600s;
+        proxy_buffering off;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' ws: wss:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'" always;
+    }
+
     # Browser studio uplink → playout worker (ADR 0004)
     location /ws/live {
         proxy_pass http://127.0.0.1:__LIVE_PORT__/live;

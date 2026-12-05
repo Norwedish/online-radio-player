@@ -19,6 +19,7 @@ import { operationsRoutes } from "./routes/operations.js";
 import { playoutRoutes } from "./routes/playout.js";
 import { publicRoutes } from "./routes/public.js";
 import { scheduleRoutes } from "./routes/schedule.js";
+import { STEREOTOOL_PREFIX, stereotoolProxyRoutes } from "./routes/stereotool-proxy.js";
 import { systemRoutes, type RouteInfo } from "./routes/system.js";
 
 const CSRF_EXEMPT = [
@@ -26,6 +27,8 @@ const CSRF_EXEMPT = [
   /^\/api\/auth\/password\/(forgot|reset)$/,
   /^\/api\/public\//,
   /^\/api\/triggers\//,
+  // Stereo Tool's own pages cannot send the token; the proxy checks the origin instead.
+  /^\/stereotool(\/|$)/,
 ];
 
 export async function buildServer(
@@ -96,7 +99,9 @@ export async function buildServer(
   app.addHook("onSend", async (req, reply, payload) => {
     reply.header("x-content-type-options", "nosniff");
     reply.header("referrer-policy", "strict-origin-when-cross-origin");
-    if (!req.url.startsWith("/api/public/")) reply.header("x-frame-options", "DENY");
+    // The proxied Stereo Tool interface is framed by the console's own Stereo Tool page.
+    if (req.url.startsWith(`${STEREOTOOL_PREFIX}/`)) reply.header("x-frame-options", "SAMEORIGIN");
+    else if (!req.url.startsWith("/api/public/")) reply.header("x-frame-options", "DENY");
     if (req.url.startsWith("/api/") && !reply.hasHeader("cache-control"))
       reply.header("cache-control", "no-store");
     return payload;
@@ -111,6 +116,7 @@ export async function buildServer(
   await playoutRoutes(app, ctx);
   await operationsRoutes(app, ctx);
   await publicRoutes(app, ctx);
+  await stereotoolProxyRoutes(app, ctx);
 
   // Built SPA (production). nginx serves it directly in the default deployment; this keeps a single-process option.
   const dist = options.webDist ?? join(ctx.config.rootDir, "apps/web/dist");
