@@ -436,6 +436,13 @@ export async function authRoutes(app: FastifyInstance, ctx: AppContext): Promise
 
   /* ── Users (admin) ─────────────────────────────────────────────────── */
 
+  const isLastActiveAdmin = (user: { id: number; role: string; is_active: unknown }): boolean =>
+    user.role === "admin" &&
+    Boolean(user.is_active) &&
+    !ctx.repos.users
+      .list()
+      .some((u) => u.id !== user.id && u.role === "admin" && Boolean(u.is_active));
+
   app.get(
     "/api/admin/users",
     { preHandler: guard("users:manage"), config: { summary: "List users", tags: ["users"] } },
@@ -494,11 +501,24 @@ export async function authRoutes(app: FastifyInstance, ctx: AppContext): Promise
       )
         throw new HttpError(409, "conflict", "you cannot demote or deactivate yourself");
       if (body.password) ctx.auth.checkPasswordPolicy(body.password);
+      // Hash before the guard: nothing may await between the last-admin check and the write,
+      // or two admins demoting each other at once could both pass.
+      const passwordHash = body.password ? await hashPassword(body.password) : undefined;
+      // S11: the station always keeps at least one active admin.
+      if (
+        ((body.role && body.role !== "admin") || body.is_active === false) &&
+        isLastActiveAdmin(ctx.repos.users.get(id)!)
+      )
+        throw new HttpError(
+          409,
+          "last_admin",
+          "the last active admin cannot be demoted or deactivated",
+        );
       const updated = ctx.repos.users.update(id, {
         ...(body.email ? { email: body.email } : {}),
         ...(body.role ? { role: body.role } : {}),
         ...(body.is_active !== undefined ? { is_active: body.is_active } : {}),
-        ...(body.password ? { password_hash: await hashPassword(body.password) } : {}),
+        ...(passwordHash ? { password_hash: passwordHash } : {}),
       })!;
       if (body.is_active === false || body.password || (body.role && body.role !== user.role))
         ctx.repos.sessions.revokeAllForUser(id);
@@ -524,7 +544,11 @@ export async function authRoutes(app: FastifyInstance, ctx: AppContext): Promise
       const { id } = parse(idParam, req.params);
       if (id === req.auth.user!.id)
         throw new HttpError(409, "conflict", "you cannot deactivate yourself");
-      if (!ctx.repos.users.update(id, { is_active: false })) throw notFound("user");
+      const target = ctx.repos.users.get(id);
+      if (!target) throw notFound("user");
+      if (isLastActiveAdmin(target))
+        throw new HttpError(409, "last_admin", "the last active admin cannot be deactivated");
+      ctx.repos.users.update(id, { is_active: false });
       ctx.repos.sessions.revokeAllForUser(id);
       ctx.repos.devices.revokeAllForUser(id, "user_deactivated");
       audit(ctx, req, "user.deactivate", "user", id);

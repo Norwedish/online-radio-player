@@ -1502,3 +1502,49 @@ describe("readiness (M12.6)", () => {
     expect(up.json().checks.worker.ok).toBe(true);
   }, 30_000);
 });
+
+describe("S11 last active admin", () => {
+  it("never lets two admins demote each other at once", async () => {
+    const pw = "admin2-password-123";
+    const b = ctx.repos.users.create({
+      username: "admin2",
+      email: "admin2@example.org",
+      role: "admin",
+      passwordHash: await hashPassword(pw),
+    });
+    const a = ctx.repos.users.findByLogin("admin")!;
+    // Any other active admins from earlier tests would hide the race.
+    const others = ctx.repos.users
+      .list()
+      .filter((u) => u.role === "admin" && u.is_active && u.id !== a.id && u.id !== b.id);
+    others.forEach((u) => ctx.repos.users.update(u.id, { is_active: false }));
+    const bSession = await login("admin2", pw);
+    // A password forces the await (hashing) that used to sit between the check and the write.
+    const [r1, r2] = await Promise.all([
+      as(admin, "PATCH", `/api/admin/users/${b.id}`, {
+        role: "dj",
+        password: "new-password-12345",
+      }),
+      as(bSession, "PATCH", `/api/admin/users/${a.id}`, {
+        role: "dj",
+        password: "new-password-12345",
+      }),
+    ]);
+    const codes = [r1.statusCode, r2.statusCode].sort();
+    expect(codes, `${r1.body} ${r2.body}`).toEqual([200, 409]);
+    const refused = r1.statusCode === 409 ? r1 : r2;
+    expect(refused.json().error.code).toBe("last_admin");
+    const activeAdmins = ctx.repos.users.list().filter((u) => u.role === "admin" && u.is_active);
+    expect(activeAdmins).toHaveLength(1);
+
+    // Restore the main admin for any later test.
+    ctx.repos.users.update(a.id, {
+      role: "admin",
+      is_active: true,
+      password_hash: await hashPassword("admin-password-123"),
+    });
+    ctx.repos.users.update(b.id, { is_active: false });
+    others.forEach((u) => ctx.repos.users.update(u.id, { is_active: true }));
+    admin = await login("admin", "admin-password-123");
+  });
+});
