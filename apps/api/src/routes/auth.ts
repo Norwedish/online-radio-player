@@ -348,6 +348,8 @@ export async function authRoutes(app: FastifyInstance, ctx: AppContext): Promise
         body.current,
         body.next,
         req.auth.sessionId ?? undefined,
+        // From the admin app: that device stays signed in, like the web session that asks.
+        req.auth.deviceId ?? undefined,
       );
       audit(ctx, req, "auth.password_change", "user", req.auth.user!.id);
       return { ok: true };

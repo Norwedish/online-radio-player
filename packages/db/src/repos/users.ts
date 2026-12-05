@@ -477,13 +477,14 @@ export class DeviceGrantRepository {
     );
   }
 
-  revokeAllForUser(userId: number, reason: string): number {
+  /** [exceptId] keeps the device that made the change signed in (e.g. its own password change). */
+  revokeAllForUser(userId: number, reason: string, exceptId?: number): number {
     return this.db
       .prepare(
         "UPDATE device_grants SET revoked_at = ?, revoked_reason = ?, access_hash = NULL, refresh_hash = NULL, " +
-          "pairing_hash = NULL WHERE user_id = ? AND revoked_at IS NULL",
+          "pairing_hash = NULL WHERE user_id = ? AND revoked_at IS NULL AND id IS NOT ?",
       )
-      .run(nowIso(), reason, userId).changes;
+      .run(nowIso(), reason, userId, exceptId ?? null).changes;
   }
 
   /** Paired (active) devices and still-valid pending pairings. */

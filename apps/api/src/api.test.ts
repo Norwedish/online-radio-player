@@ -1548,3 +1548,43 @@ describe("S11 last active admin", () => {
     admin = await login("admin", "admin-password-123");
   });
 });
+
+describe("password change from the admin app", () => {
+  let ip = 0;
+  const signIn = async (deviceName: string) => {
+    ip += 1;
+    const res = await app.inject({
+      method: "POST",
+      url: "/api/auth/token",
+      remoteAddress: `10.20.0.${ip}`,
+      payload: { grantType: "password", login: "op1", password: "password-12345", deviceName },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+    return res.json().accessToken as string;
+  };
+  const call = (accessToken: string, method: "GET" | "POST", url: string, payload?: unknown) =>
+    app.inject({
+      method,
+      url,
+      payload: payload as never,
+      headers: { authorization: `Bearer ${accessToken}` },
+    });
+
+  it("keeps the device that changed it and signs the others out", async () => {
+    const phone = await signIn("Phone");
+    const tablet = await signIn("Tablet");
+    const changed = await call(phone, "POST", "/api/auth/password/change", {
+      current: "password-12345",
+      next: "changed-from-app-1",
+    });
+    expect(changed.statusCode, changed.body).toBe(200);
+    expect((await call(phone, "GET", "/api/auth/devices")).statusCode).toBe(200);
+    expect((await call(tablet, "GET", "/api/auth/devices")).statusCode).toBe(401);
+    // Put op1 back for any later test.
+    const back = await call(phone, "POST", "/api/auth/password/change", {
+      current: "changed-from-app-1",
+      next: "password-12345",
+    });
+    expect(back.statusCode).toBe(200);
+  });
+});

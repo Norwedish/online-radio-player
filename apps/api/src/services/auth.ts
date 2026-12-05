@@ -154,6 +154,7 @@ export class AuthService {
     current: string,
     next: string,
     keepSessionId?: number,
+    keepDeviceId?: number,
   ): Promise<void> {
     const user = this.repos.users.get(userId);
     if (!user || !(await verifyPassword(user.password_hash, current)))
@@ -161,7 +162,7 @@ export class AuthService {
     this.checkPasswordPolicy(next);
     this.repos.users.update(userId, { password_hash: await hashPassword(next) });
     this.repos.sessions.revokeAllForUser(userId, keepSessionId);
-    this.repos.devices.revokeAllForUser(userId, "password_changed");
+    this.repos.devices.revokeAllForUser(userId, "password_changed", keepDeviceId);
   }
 
   /* ── TOTP ────────────────────────────────────────────────────────── */
