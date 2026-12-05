@@ -157,7 +157,7 @@ direct monitor reads PCM from `/ws/live/monitor` (the mix before Stereo Tool) or
 | DELETE | `/api/auth/devices/:id`     | signed in               | Sign out an app device (own; admins: any)                                  |
 | GET    | `/api/admin/users`          | `users:manage`          | List users                                                                 |
 | POST   | `/api/admin/users`          | `users:manage`          | Create user                                                                |
-| PATCH  | `/api/admin/users/:id`      | `users:manage`          | Update user (role, email, active, password); 409 `last_admin`             |
+| PATCH  | `/api/admin/users/:id`      | `users:manage`          | Update user (role, email, active, password); 409 `last_admin`              |
 | DELETE | `/api/admin/users/:id`      | `users:manage`          | Deactivate user; 409 `last_admin`                                          |
 | GET    | `/api/admin/api-keys`       | `apikeys:manage`        | List API keys                                                              |
 | POST   | `/api/admin/api-keys`       | `apikeys:manage`        | Create API key (shown once)                                                |
