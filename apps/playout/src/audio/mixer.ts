@@ -82,6 +82,7 @@ export class Mixer {
   };
   private scratch = new Float32Array(0);
   private busScratch = new Float32Array(0);
+  private deckScratch = new Float32Array(0);
   fader = 1;
   duckDb: number;
   /** Live in duck mode or a voice-over is active → automation ducks. */
@@ -130,9 +131,22 @@ export class Mixer {
     const decks = this.decks[bus];
     if (decks.size === 0 || this.busMute[bus]) return;
     const b = this.busScratch;
-    b.fill(0, 0, frames * 2);
-    for (const deck of decks) deck.mixInto(b, frames, 1);
-    this.meters[bus].add(b, frames * 2, gain);
+    const n = frames * 2;
+    b.fill(0, 0, n);
+    for (const deck of decks) {
+      if (!deck.meter) {
+        deck.mixInto(b, frames, 1);
+        continue;
+      }
+      // A deck with its own meter (shown in a studio deck): mixed apart so it can be measured.
+      if (this.deckScratch.length < n) this.deckScratch = new Float32Array(n);
+      const d = this.deckScratch;
+      d.fill(0, 0, n);
+      deck.mixInto(d, frames, 1);
+      deck.meter.add(d, n, gain);
+      for (let i = 0; i < n; i += 1) b[i] = b[i]! + d[i]!;
+    }
+    this.meters[bus].add(b, n, gain);
     for (let i = 0; i < frames * 2; i += 1) this.scratch[i] = this.scratch[i]! + b[i]! * gain;
   }
 

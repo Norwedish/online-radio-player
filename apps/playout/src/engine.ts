@@ -15,14 +15,17 @@ import {
   decideBoundary,
   decodeEnvelope,
   envelopeLevel,
+  Meter,
   nextHourBoundaryMs,
   stationNow,
   type BoundaryDecision,
   type CrossfadeShape,
 } from "@radio/core";
 import type {
+  AutoDeckState,
   BoundaryLogEntry,
   LiveStatus,
+  MeterFrame,
   PlayoutMode,
   PlayoutState,
   QueueItem,
@@ -31,9 +34,9 @@ import type {
   WorkerEventType,
 } from "@radio/shared";
 import { Deck } from "./audio/deck.js";
-import type { Mixer } from "./audio/mixer.js";
+import { meterLevels, type Mixer } from "./audio/mixer.js";
 import { mediaToItem, type PlanSource } from "./scheduler/plan-source.js";
-import { Studio } from "./studio.js";
+import { Studio, type RunningDeck } from "./studio.js";
 
 export interface EngineOptions {
   source: PlanSource;
@@ -51,6 +54,8 @@ export interface EngineOptions {
   autoTick?: boolean;
   /** Longest overlap between two automation tracks (from the autocue setting). */
   maxCrossfadeSeconds?: number;
+  /** Setting "Auto DJ in the decks" at start-up. */
+  autoDecks?: boolean;
   /** Extra status providers (encoders, Stereo Tool) merged into the state. */
   status?: () => Pick<PlayoutState, "encoders" | "stereotool">;
 }
@@ -72,6 +77,16 @@ const MANUAL_FADE_MS = 1000;
 const HANDBACK_FADE_SECONDS = 2;
 /** Silence this long in manual mode hands the station back to automation. */
 const MANUAL_DEAD_AIR_SECONDS = 60;
+const otherSlot = (id: StudioPlayerId): StudioPlayerId => (id === "A" ? "B" : "A");
+
+/** What automation has under one deck letter ("Auto DJ in the decks"). */
+interface SlotView {
+  playing: Playing | null;
+  /** Fading out (crossfade tail or cut) rather than the track on air. */
+  tail: boolean;
+  /** Next in the queue, shown cued while nothing plays under this letter. */
+  cued: QueueItem | null;
+}
 
 export class PlayoutEngine extends EventEmitter {
   private readonly source: PlanSource;
@@ -143,6 +158,17 @@ export class PlayoutEngine extends EventEmitter {
   manual = false;
   /** Automation track that was on air when manual mode started (resumed on hand-back). */
   private manualSaved: { item: QueueItem; position: number; boundaryAt: number } | null = null;
+  /**
+   * Setting "Auto DJ in the decks": automation tracks are shown in studio deck A/B (one
+   * letter per track, alternating) and taking over / handing back keeps the track playing.
+   */
+  autoDecks = false;
+  /** Deck letter per automation deck, and the track it plays. */
+  private slots = new WeakMap<Deck, StudioPlayerId>();
+  private playingOf = new WeakMap<Deck, Playing>();
+  private lastSlot: StudioPlayerId | null = null;
+  /** Last broadcast shape of the deck view: a change sends a fresh state. */
+  private autoSig = "";
 
   constructor(private readonly opts: EngineOptions) {
     super();
@@ -156,11 +182,33 @@ export class PlayoutEngine extends EventEmitter {
     this.silenceSeconds = opts.silenceSeconds;
     this.maxCrossfadeSeconds = opts.maxCrossfadeSeconds ?? 6;
     this.autoRecoverSeconds = opts.autoRecoverSeconds ?? 60;
+    this.autoDecks = opts.autoDecks ?? false;
     this.studio = new Studio(this.mixer, {
       log: this.log,
       alert: (a) => this.alert(a),
       changed: () => this.send("state", this.getState()),
       started: () => this.enterManual(),
+      now: () => this.now(),
+      // Manual tracks are logged like automation ones (play history, now playing, stats).
+      aired: (_id, item, startedAt, offset) => {
+        this.send("track_started", {
+          item,
+          startedAt: new Date(startedAt).toISOString(),
+          offset,
+        });
+        this.send("now_playing", this.nowPlaying());
+      },
+      unaired: (_id, item, reason, playedSeconds) => {
+        this.history.unshift(item);
+        this.history = this.history.slice(0, HISTORY_SIZE);
+        this.send("track_ended", {
+          item,
+          endedAt: new Date(this.now()).toISOString(),
+          reason,
+          playedSeconds,
+        });
+        this.send("now_playing", this.nowPlaying());
+      },
     });
   }
 
@@ -322,6 +370,7 @@ export class PlayoutEngine extends EventEmitter {
     if (this.stopped) return;
     this.ensureQueue();
     this.checkAutoRecover();
+    this.broadcastDeckView();
     if (this.emergency.active || this.paused) return;
     if (this.manual) return;
     if (this.live.active && this.live.mode === "takeover") return;
@@ -564,6 +613,7 @@ export class PlayoutEngine extends EventEmitter {
    * before cue-out). It is logged and removed once silent or at its end.
    */
   private retireAfterFade(old: Playing, shape: CrossfadeShape | null = null): void {
+    const fadingOut = old.deck.fadingOut;
     this.tails.add(old.deck);
     let done = false;
     const retire = () => {
@@ -586,6 +636,9 @@ export class PlayoutEngine extends EventEmitter {
     if (shape) {
       old.deck.setFades({ fadeOut: 0 });
       old.deck.fadeTo(0, shape.fade * 1000, shape.hold * 1000);
+    }
+    // A planned fade, or one already running (a player fading out when handed back).
+    if (shape || fadingOut) {
       old.deck.once("faded", () => {
         retire();
         old.deck.stop();
@@ -660,6 +713,7 @@ export class PlayoutEngine extends EventEmitter {
     this.mixer.decks[bus].add(deck);
     const playing: Playing = { item, deck, startedAt: this.now() - offset * 1000 };
     this.current = playing;
+    this.assignSlot(playing, this.lastSlot ? otherSlot(this.lastSlot) : "A");
     deck.once("ended", () => this.onDeckEnded(playing));
     deck.once("error", (e: Error) => {
       this.log(`deck error ${item.path}: ${e.message}`);
@@ -1172,6 +1226,15 @@ export class PlayoutEngine extends EventEmitter {
     this.manual = true;
     this.paused = false;
     this.silentSince = null;
+    if (this.autoDecks && !this.emergency.active) {
+      // Seamless: what plays keeps playing, now in its studio deck.
+      this.giveToStudio();
+      this.log("manual mode: Auto DJ handed its decks to the studio players");
+      this.send("now_playing", this.nowPlaying());
+      this.send("queue", { items: this.queue });
+      this.send("state", this.getState());
+      return;
+    }
     this.killTails();
     if (this.takeoverSaved) {
       // Live takeover had already parked a track: carry it over.
@@ -1202,6 +1265,16 @@ export class PlayoutEngine extends EventEmitter {
     if (!this.manual) return;
     this.manual = false;
     this.silentSince = null;
+    if (this.autoDecks && this.takeFromStudio()) {
+      // Seamless: the player's track plays out under automation; a cued one plays next.
+      this.manualSaved = null;
+      this.log("manual mode ended: Auto DJ took over the studio decks");
+      this.tick();
+      this.send("now_playing", this.nowPlaying());
+      this.send("queue", { items: this.queue });
+      this.send("state", this.getState());
+      return;
+    }
     this.studio.release(HANDBACK_FADE_SECONDS);
     const saved = this.manualSaved;
     this.manualSaved = null;
@@ -1235,6 +1308,7 @@ export class PlayoutEngine extends EventEmitter {
 
   /** Loads a media item, or takes an item out of the automation queue, into a player. */
   studioLoad(player: StudioPlayerId, item: QueueItem | null, queueUid?: string, cue = 0): void {
+    this.assertDecksFree();
     let toLoad = item;
     if (queueUid) {
       const idx = this.queue.findIndex((q) => q.uid === queueUid);
@@ -1254,7 +1328,238 @@ export class PlayoutEngine extends EventEmitter {
   }
 
   studioCommand(player: StudioPlayerId, action: "play" | "pause" | "stop" | "eject"): void {
+    this.assertDecksFree();
     this.studio.player(player)[action]();
+  }
+
+  studioSeek(player: StudioPlayerId, position: number): void {
+    this.assertDecksFree();
+    this.studio.player(player).seek(position);
+  }
+
+  studioFade(player: StudioPlayerId, seconds: number): void {
+    this.assertDecksFree();
+    this.studio.player(player).fade(seconds);
+  }
+
+  studioSet(player: StudioPlayerId, opts: Parameters<Studio["players"]["A"]["set"]>[0]): void {
+    this.assertDecksFree();
+    this.studio.player(player).set(opts);
+  }
+
+  /** While Auto DJ is shown in the decks they are locked: take manual control first. */
+  private assertDecksFree(): void {
+    if (this.autoDecks && !this.manual)
+      throw new Error("Auto DJ is playing in the decks: take manual control first");
+  }
+
+  /* ── Auto DJ in the decks ──────────────────────────────────────────── */
+
+  private assignSlot(p: Playing, slot: StudioPlayerId): void {
+    p.deck.meter ??= new Meter();
+    this.slots.set(p.deck, slot);
+    this.playingOf.set(p.deck, p);
+    this.lastSlot = slot;
+  }
+
+  /** Turns the setting on or off (hot reload). */
+  setAutoDecks(enabled: boolean): void {
+    if (this.autoDecks === enabled) return;
+    this.autoDecks = enabled;
+    // Decks left over from an earlier manual session are hidden under the Auto DJ: empty them.
+    if (enabled && !this.manual) for (const p of Object.values(this.studio.players)) p.clear();
+    this.send("state", this.getState());
+  }
+
+  /**
+   * Take-over: the track on air (and a crossfade tail) move to their studio decks and keep
+   * playing; the cued next track stays in the queue, so its deck is left empty.
+   */
+  private giveToStudio(): void {
+    for (const p of Object.values(this.studio.players)) p.clear();
+    const cur = this.current;
+    const curSlot = cur ? (this.slots.get(cur.deck) ?? "A") : null;
+    // A crossfade tail under the other letter finishes in that deck. (Cut fades are short
+    // and already logged as ended: they finish on the automation bus.)
+    for (const deck of [...this.tails]) {
+      const p = this.playingOf.get(deck);
+      const slot = this.slots.get(deck);
+      if (!p || !slot || slot === curSlot || deck.state !== "playing") continue;
+      if (this.studio.player(slot).item) continue;
+      this.tails.delete(deck);
+      this.mixer.decks.automation.delete(deck);
+      this.mixer.decks.event.delete(deck);
+      this.studio.player(slot).adopt({
+        deck,
+        item: { ...p.item, source: "manual" },
+        startedAt: p.startedAt,
+        fading: true,
+      });
+    }
+    if (cur && curSlot) {
+      this.current = null;
+      this.mixer.decks.automation.delete(cur.deck);
+      this.mixer.decks.event.delete(cur.deck);
+      this.studio.player(curSlot).adopt({
+        deck: cur.deck,
+        item: { ...cur.item, source: "manual" },
+        startedAt: cur.startedAt,
+        fading: false,
+      });
+    }
+    // Nothing is held: the track simply continues in the player.
+    this.takeoverSaved = null;
+    this.manualSaved = null;
+    this.preloaded?.deck.stop();
+    this.preloaded = null;
+  }
+
+  /**
+   * Hand-back: a playing player's track becomes the automation track (it plays out and the
+   * next one crossfades in as usual); another playing one finishes as a tail; a loaded or
+   * paused track goes to the front of the queue. False when the decks were empty.
+   */
+  private takeFromStudio(): boolean {
+    const main = this.studio.onAir();
+    const mainId = main?.id ?? null;
+    const running: { id: StudioPlayerId; r: RunningDeck }[] = [];
+    const cued: QueueItem[] = [];
+    for (const p of [main, ...Object.values(this.studio.players).filter((x) => x !== main)]) {
+      if (!p) continue;
+      const r = p.handOff();
+      if (r) {
+        running.push({ id: p.id, r });
+        continue;
+      }
+      const c = p.cued();
+      if (c)
+        cued.push({ ...c, uid: randomUUID(), source: "manual", plannedStart: null, locked: false });
+      p.clear();
+    }
+    if (!running.length && !cued.length) return false;
+    for (const { id, r } of running) {
+      const playing: Playing = { item: r.item, deck: r.deck, startedAt: r.startedAt };
+      this.mixer.decks.automation.add(r.deck);
+      if (id === mainId && !r.fading) {
+        this.current = playing;
+        this.assignSlot(playing, id);
+        r.deck.once("ended", () => this.onDeckEnded(playing));
+        r.deck.once("error", (e: Error) => {
+          this.log(`deck error ${r.item.path}: ${e.message}`);
+          this.onDeckEnded(playing);
+        });
+      } else {
+        this.assignSlot(playing, id);
+        this.retireAfterFade(playing);
+      }
+    }
+    // The newest letter is the one on air, so the next track gets the other deck.
+    if (this.current) this.lastSlot = this.slots.get(this.current.deck) ?? this.lastSlot;
+    this.queue.unshift(...cued);
+    this.dropStale();
+    return true;
+  }
+
+  /** Drops automation items whose time passed while the studio had the air (no re-join). */
+  private dropStale(): void {
+    this.ensureQueue(true);
+    const now = this.now();
+    this.queue = this.queue.filter((q) => {
+      if (q.source !== "automation" || q.plannedStart === null) return true;
+      if (q.locked) return now - q.plannedStart <= this.toleranceSeconds * 1000;
+      return q.plannedStart + q.duration * 1000 > now;
+    });
+  }
+
+  /** Which automation track sits under deck A and B right now. */
+  private slotViews(): Record<StudioPlayerId, SlotView> {
+    const view: Record<StudioPlayerId, SlotView> = {
+      A: { playing: null, tail: false, cued: null },
+      B: { playing: null, tail: false, cued: null },
+    };
+    for (const deck of [...this.fading, ...this.tails]) {
+      const slot = this.slots.get(deck);
+      const p = this.playingOf.get(deck);
+      if (slot && p && deck.state === "playing")
+        view[slot] = { playing: p, tail: true, cued: null };
+    }
+    const cur = this.current;
+    const curSlot = cur ? this.slots.get(cur.deck) : undefined;
+    if (cur && curSlot) view[curSlot] = { playing: cur, tail: false, cued: null };
+    const nextSlot = curSlot ? otherSlot(curSlot) : this.lastSlot ? otherSlot(this.lastSlot) : "A";
+    if (this.queue[0] && !view[nextSlot].playing) view[nextSlot].cued = this.queue[0];
+    return view;
+  }
+
+  private autoDeckStates(): AutoDeckState[] | null {
+    if (!this.autoDecks || this.manual) return null;
+    const note: AutoDeckState["note"] = this.emergency.active
+      ? "emergency"
+      : this.live.active && this.live.mode === "takeover"
+        ? "live"
+        : this.eventState
+          ? "event"
+          : null;
+    const views = this.slotViews();
+    return (["A", "B"] as const).map((id) => {
+      const v = views[id];
+      const p = v.playing;
+      const item = p?.item ?? v.cued;
+      const status: AutoDeckState["status"] = p
+        ? p.deck.state === "paused"
+          ? "paused"
+          : "playing"
+        : item
+          ? "loaded"
+          : "empty";
+      return {
+        id,
+        item,
+        status,
+        position: p ? Math.round(p.deck.position * 100) / 100 : 0,
+        gainDb: 0,
+        cuePoint: 0,
+        loop: false,
+        autoNext: false,
+        fading: Boolean(p && (v.tail || p.deck.fadingOut)),
+        note,
+        level: p ? Math.round(p.deck.level * 1000) / 1000 : 0,
+      };
+    });
+  }
+
+  /** Sends a state when what the decks show changes (track start/end, queue, pause, live). */
+  private broadcastDeckView(): void {
+    if (!this.autoDecks) return;
+    const sig = JSON.stringify(
+      this.autoDeckStates()?.map((d) => [d.item?.uid, d.status, d.fading, d.note]) ?? null,
+    );
+    if (sig === this.autoSig) return;
+    this.autoSig = sig;
+    this.send("state", this.getState());
+  }
+
+  /**
+   * Meter-frame entries for the decks: while automation is shown in them, A and B carry the
+   * level, position and fade level of the automation deck under that letter.
+   */
+  deckMeters(players: NonNullable<MeterFrame["players"]>): NonNullable<MeterFrame["players"]> {
+    if (!this.autoDecks || this.manual) return players;
+    const views = this.slotViews();
+    return players.map((entry) => {
+      if (entry.id !== "A" && entry.id !== "B") return entry;
+      const p = views[entry.id].playing;
+      const m = p?.deck.meter ? meterLevels(p.deck.meter.read()) : null;
+      return {
+        id: entry.id,
+        peak: m?.peak ?? -120,
+        rms: m?.rms ?? -120,
+        ...(m ? { ch: m.ch } : {}),
+        position: p ? Math.round(p.deck.position * 100) / 100 : 0,
+        level: p ? Math.round(p.deck.level * 1000) / 1000 : 0,
+        auto: true,
+      };
+    });
   }
 
   /* ── State ─────────────────────────────────────────────────────────── */
@@ -1270,6 +1575,16 @@ export class PlayoutEngine extends EventEmitter {
   }
 
   nowPlaying(): PlayoutState["nowPlaying"] {
+    if (this.manual) {
+      // Manual mode: the studio player that has the air.
+      const p = this.studio.onAir();
+      if (!p?.item) return null;
+      return {
+        ...p.item,
+        startedAt: p.airedAt ?? this.now(),
+        position: Math.round(p.position * 10) / 10,
+      };
+    }
     if (!this.current) return null;
     return {
       ...this.current.item,
@@ -1322,7 +1637,11 @@ export class PlayoutEngine extends EventEmitter {
       uptimeSeconds: Math.round((Date.now() - this.startedAt) / 1000),
       sampleClock: this.mixer.framesMixed,
       maxOverlap: this.maxCrossfadeSeconds,
-      studio: this.studio.state(this.manual),
+      studio: {
+        ...this.studio.state(this.manual),
+        autoDecks: this.autoDecks,
+        auto: this.autoDeckStates(),
+      },
     };
   }
 }

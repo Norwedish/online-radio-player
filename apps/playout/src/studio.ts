@@ -26,6 +26,21 @@ export interface StudioHooks {
   changed: () => void;
   /** A player went on air (the engine switches to manual mode). */
   started: (id: StudioPlayerId) => void;
+  /** Station clock (epoch ms). */
+  now: () => number;
+  /** A track went on air in a player (play history, now playing). */
+  aired: (id: StudioPlayerId, item: QueueItem, startedAt: number, offset: number) => void;
+  /** That track left the air (ended, stopped, faded out, ejected, failed). */
+  unaired: (id: StudioPlayerId, item: QueueItem, reason: string, playedSeconds: number) => void;
+}
+
+/** A running deck moving between automation and a player (seamless take-over / hand-back). */
+export interface RunningDeck {
+  deck: Deck;
+  item: QueueItem;
+  startedAt: number;
+  /** A fade-out to silence is in progress (crossfade tail). */
+  fading: boolean;
 }
 
 /** Short ramp that removes clicks on stop/pause/eject. */
@@ -71,6 +86,8 @@ export class StudioPlayer implements StudioSource {
   private scratch: Float32Array = new Float32Array(0);
   /** Invalidates pending "faded" callbacks when a newer action supersedes them. */
   private token = 0;
+  /** The track this player has on air (from Play until it ends or stops; a pause keeps it). */
+  private airing: { item: QueueItem; startedAt: number } | null = null;
 
   constructor(
     readonly id: StudioPlayerId,
@@ -83,8 +100,14 @@ export class StudioPlayer implements StudioSource {
 
   /* ── Transport ─────────────────────────────────────────────────────── */
 
+  /** When the track on air started (null when nothing is on air). */
+  get airedAt(): number | null {
+    return this.airing?.startedAt ?? null;
+  }
+
   load(item: QueueItem, cuePoint = 0): void {
     if (this.status === "playing") throw new Error(`player ${this.id} is on air: stop it first`);
+    this.endAir("replaced");
     this.retire();
     this.item = item;
     this.cuePoint = this.clampCue(cuePoint);
@@ -120,6 +143,7 @@ export class StudioPlayer implements StudioSource {
     this.status = "playing";
     this.fading = false;
     this.hooks.started(this.id);
+    this.startAir();
   }
 
   pause(): void {
@@ -138,6 +162,7 @@ export class StudioPlayer implements StudioSource {
   stop(): void {
     if (!this.item) throw new Error(`player ${this.id} is empty`);
     this.token += 1;
+    this.endAir("stopped");
     this.retire();
     this.prepare();
     this.status = "loaded";
@@ -147,6 +172,7 @@ export class StudioPlayer implements StudioSource {
   eject(): void {
     if (this.status === "playing") throw new Error(`player ${this.id} is on air: stop it first`);
     this.token += 1;
+    this.endAir("stopped");
     this.retire();
     this.item = null;
     this.status = "empty";
@@ -178,16 +204,105 @@ export class StudioPlayer implements StudioSource {
     const token = ++this.token;
     this.fading = true;
     d.fadeTo(0, seconds * 1000);
+    this.whenFaded(d, token);
+    if (this.autoNext) this.onNext?.();
+  }
+
+  /** After a fade-out to silence: stop and return to the cue point (unless superseded). */
+  private whenFaded(d: Deck, token: number): void {
     d.once("faded", () => {
       if (token !== this.token || this.deck !== d) return;
       this.fading = false;
+      this.endAir("faded");
       d.stop();
       this.deck = null;
       this.prepare();
       this.status = "loaded";
       this.hooks.changed();
     });
-    if (this.autoNext) this.onNext?.();
+  }
+
+  /**
+   * Takes over a deck that automation is playing, without a click or gap: the same audio
+   * keeps running, now on this player (and its fader, reset to 0 dB). A crossfade tail that
+   * is fading out keeps fading and then stops at the cue point like a manual fade.
+   */
+  adopt(running: RunningDeck): void {
+    const { deck, item } = running;
+    this.token += 1;
+    this.endAir("replaced");
+    this.retire();
+    for (const ev of ["ended", "error", "faded"]) deck.removeAllListeners(ev);
+    deck.meter = null;
+    this.item = item;
+    this.cuePoint = 0;
+    this.loop = false;
+    this.gainDb = 0;
+    this.deck = deck;
+    this.wire(deck);
+    this.status = deck.state === "paused" ? "paused" : "playing";
+    this.fading = false;
+    this.airing = { item, startedAt: running.startedAt };
+    if (this.status === "playing" && deck.fadingOut) {
+      this.fading = true;
+      this.whenFaded(deck, this.token);
+    }
+  }
+
+  /**
+   * Gives the running deck away (hand-back to automation): the audio keeps playing, the
+   * player is left empty. Null when nothing is playing.
+   */
+  handOff(): RunningDeck | null {
+    const d = this.deck;
+    const item = this.item;
+    if (!d || !item || this.status !== "playing") return null;
+    this.token += 1;
+    for (const ev of ["ended", "error", "faded"]) d.removeAllListeners(ev);
+    this.dropLoopDeck();
+    const out: RunningDeck = {
+      deck: d,
+      item,
+      startedAt: this.airing?.startedAt ?? this.hooks.now(),
+      fading: this.fading,
+    };
+    this.deck = null;
+    this.airing = null;
+    this.item = null;
+    this.status = "empty";
+    this.cuePoint = 0;
+    this.loop = false;
+    this.fading = false;
+    return out;
+  }
+
+  /**
+   * A loaded or paused track, as it would continue (from the pause or cue point), for
+   * automation to play next on hand-back. Null when empty or on air.
+   */
+  cued(): QueueItem | null {
+    if (!this.item || (this.status !== "loaded" && this.status !== "paused")) return null;
+    const pos = this.status === "paused" ? this.position : this.cuePoint;
+    const it = this.item;
+    if (pos <= 0) return it;
+    return {
+      ...it,
+      cueIn: it.cueIn + pos,
+      duration: Math.max(0.1, it.duration - pos),
+      intro: it.intro !== null && it.intro > pos ? it.intro - pos : null,
+      outro: it.outro !== null && it.outro > pos ? it.outro - pos : null,
+    };
+  }
+
+  /** Empties the player whatever it does (take-over clears both decks). */
+  clear(): void {
+    this.token += 1;
+    this.endAir("stopped");
+    this.retire();
+    this.item = null;
+    this.status = "empty";
+    this.cuePoint = 0;
+    this.fading = false;
   }
 
   set(opts: { gainDb?: number; loop?: boolean; cuePoint?: number; autoNext?: boolean }): void {
@@ -325,6 +440,7 @@ export class StudioPlayer implements StudioSource {
       });
       if (d === this.loopDeck) this.loopDeck = null;
       if (d === this.deck) {
+        this.endAir("error");
         this.deck = null;
         this.status = this.item ? "loaded" : "empty";
         this.fading = false;
@@ -347,12 +463,28 @@ export class StudioPlayer implements StudioSource {
       this.hooks.changed();
       return;
     }
+    this.endAir("ended");
     this.deck = null;
     this.prepare();
     this.status = "loaded";
     this.fading = false;
     if (this.autoNext) this.onNext?.();
     this.hooks.changed();
+  }
+
+  /** Reports the start of an on-air track (once per play; resuming a pause is the same play). */
+  private startAir(): void {
+    if (this.airing || !this.item) return;
+    const startedAt = this.hooks.now();
+    this.airing = { item: this.item, startedAt };
+    this.hooks.aired(this.id, this.item, startedAt, this.position);
+  }
+
+  private endAir(reason: string): void {
+    const a = this.airing;
+    if (!a) return;
+    this.airing = null;
+    this.hooks.unaired(this.id, a.item, reason, this.position);
   }
 }
 
@@ -484,6 +616,17 @@ export class Studio {
 
   get playing(): boolean {
     return Object.values(this.players).some((p) => p.status === "playing");
+  }
+
+  /**
+   * The player that "has the air" for now playing: the most recently started one that is
+   * playing and not fading out (else any playing one). Null when none plays.
+   */
+  onAir(): StudioPlayer | null {
+    const playing = Object.values(this.players).filter((p) => p.status === "playing");
+    const pick = (list: StudioPlayer[]) =>
+      list.sort((a, b) => (b.airedAt ?? 0) - (a.airedAt ?? 0))[0] ?? null;
+    return pick(playing.filter((p) => !p.fading)) ?? pick(playing);
   }
 
   state(manual: boolean): StudioState {

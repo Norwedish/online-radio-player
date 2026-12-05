@@ -82,6 +82,7 @@ export class PlayoutWorker {
       silenceSeconds: s("audio.silenceSeconds", config.audio.silenceSeconds),
       emergencyFile: config.audio.emergencyFile,
       maxCrossfadeSeconds: s("audio.autocue.maxOverlap", 6),
+      autoDecks: s("studio.autoDjInDecks", false),
       log: this.log,
       alert: (a) => this.alert(a),
       status: () => ({
@@ -205,14 +206,15 @@ export class PlayoutWorker {
     this.engine.start();
     // 10 Hz meters, 2 s status, encoder watchdog.
     this.timers.push(
-      setInterval(
-        () =>
-          this.protocol.broadcast("meter", {
-            ...this.mixer.readMeters(),
-            processed: meterLevels(this.processedMeter.read()),
-          }),
-        100,
-      ),
+      setInterval(() => {
+        const frame = this.mixer.readMeters();
+        this.protocol.broadcast("meter", {
+          ...frame,
+          // Deck A/B show the automation decks while "Auto DJ in the decks" is on.
+          players: frame.players ? this.engine.deckMeters(frame.players) : frame.players,
+          processed: meterLevels(this.processedMeter.read()),
+        });
+      }, 100),
     );
     this.timers.push(
       setInterval(() => {
@@ -266,6 +268,7 @@ export class PlayoutWorker {
     );
     this.engine.silenceSeconds = s("audio.silenceSeconds", this.config.audio.silenceSeconds);
     this.engine.maxCrossfadeSeconds = s("audio.autocue.maxOverlap", 6);
+    this.engine.setAutoDecks(s("studio.autoDjInDecks", false));
     this.mixer.duckDb = s("live.duckDb", this.config.scheduler.live.duckDb);
     this.mixer.setDuckTiming(
       s("live.duckAttackMs", this.config.scheduler.live.duckAttackMs),
@@ -440,17 +443,17 @@ export class PlayoutWorker {
         break;
       case "studio:seek": {
         const p = payload as CommandPayload<"studio:seek">;
-        e.studio.player(p.player).seek(p.position);
+        e.studioSeek(p.player, p.position);
         break;
       }
       case "studio:fade": {
         const p = payload as CommandPayload<"studio:fade">;
-        e.studio.player(p.player).fade(p.seconds);
+        e.studioFade(p.player, p.seconds);
         break;
       }
       case "studio:set": {
         const { player, ...opts } = payload as CommandPayload<"studio:set">;
-        e.studio.player(player).set(opts);
+        e.studioSet(player, opts);
         break;
       }
       case "studio:cart":

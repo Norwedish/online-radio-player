@@ -80,6 +80,13 @@ export const SETTING_DEFINITIONS = {
     label: "Keep long sustained endings",
     default: true,
   },
+  "studio.autoDjInDecks": {
+    schema: z.boolean(),
+    category: "audio",
+    worker: true,
+    label: "Show Auto DJ in studio decks A/B",
+    default: false,
+  },
   "live.duckDb": {
     schema: z.number().gte(-40).lte(0),
     category: "live",
@@ -216,6 +223,8 @@ export const SETTING_HELP: Record<SettingKey, string> = {
     "The longest two songs may play over each other. A track with a longer fade-out is ended earlier instead. 0 turns crossfading off. Applied to playout immediately.",
   "audio.autocue.sustainedEndings":
     "Songs that end on a long held note or a slow fade are detected and allowed to ring out further before the next song starts, instead of being cut at the normal crossfade point. Liquidsoap: sustained_endings_enabled.",
+  "studio.autoDjInDecks":
+    "The Studio shows what the Auto DJ plays in players A and B, alternating per track, so you can see each crossfade. The decks are locked while the Auto DJ runs. Taking manual control keeps the track playing in its deck, and handing back lets it play out before the Auto DJ continues. Off: the Auto DJ plays in the background and fades out when you take over.",
   "live.duckDb":
     "How much quieter the music gets while you talk in duck mode (and under voice-overs). −12 dB is clearly in the background; −20 dB is almost gone.",
   "live.duckAttackMs":

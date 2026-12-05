@@ -138,6 +138,14 @@ export interface StudioPlayer {
   fading: boolean;
 }
 
+/** What automation plays under a deck letter ("Auto DJ in the decks"). */
+export interface AutoDeck extends StudioPlayer {
+  /** Held by a live takeover, muted by the emergency loop, or part of an event. */
+  note: "live" | "emergency" | "event" | null;
+  /** Automation level 0–1 (fades and crossfades). */
+  level: number;
+}
+
 export interface StudioState {
   manual: boolean;
   players: StudioPlayer[];
@@ -148,6 +156,10 @@ export interface StudioState {
     duration: number;
     position: number;
   }[];
+  /** Setting "Auto DJ in the decks" (absent from older workers). */
+  autoDecks?: boolean;
+  /** What automation has in deck A and B (while the setting is on and not in manual mode). */
+  auto?: AutoDeck[] | null;
 }
 
 export interface PlayoutState {
@@ -200,7 +212,17 @@ export interface Meter {
   buses: { name: string; peak: number; rms: number; gain: number; ch?: StereoLevels }[];
   duckGain: number;
   /** Studio players ("A", "B") and the cart bank ("carts"): level and live position. */
-  players?: { id: string; peak: number; rms: number; position: number; ch?: StereoLevels }[];
+  players?: {
+    id: string;
+    peak: number;
+    rms: number;
+    position: number;
+    ch?: StereoLevels;
+    /** Automation level 0–1 while the deck shows the Auto DJ. */
+    level?: number;
+    /** This entry is what automation plays under the deck letter. */
+    auto?: boolean;
+  }[];
 }
 
 export interface Media {

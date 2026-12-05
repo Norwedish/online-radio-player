@@ -160,11 +160,27 @@ export interface StudioCartState {
   position: number;
 }
 
+/**
+ * What automation plays under one deck letter while the "Auto DJ in the decks" setting is on.
+ * Same shape as a studio player (so the console renders it in the same deck), plus why it is
+ * held and the Auto DJ level for the crossfade bar.
+ */
+export interface AutoDeckState extends StudioPlayerState {
+  /** Held by a live takeover, muted by the emergency loop, or part of an event. */
+  note: "live" | "emergency" | "event" | null;
+  /** Automation level of this deck, 0–1 (fade-in/out and crossfade ramps). */
+  level: number;
+}
+
 export interface StudioState {
   /** Manual mode: automation is held while the studio players run the station. */
   manual: boolean;
   players: StudioPlayerState[];
   carts: StudioCartState[];
+  /** Setting "Auto DJ in the decks": automation shows (and hands over) in players A/B. */
+  autoDecks?: boolean;
+  /** What automation has in deck A and B (only while the setting is on and not in manual mode). */
+  auto?: AutoDeckState[] | null;
 }
 
 /** One channel's level in dBFS. */
@@ -189,7 +205,17 @@ export interface MeterFrame {
   buses: { name: string; peak: number; rms: number; gain: number; ch?: StereoLevels }[];
   duckGain: number;
   /** Studio players and the cart bus: levels plus live positions for the timers (10 Hz). */
-  players?: { id: string; peak: number; rms: number; position: number; ch?: StereoLevels }[];
+  players?: {
+    id: string;
+    peak: number;
+    rms: number;
+    position: number;
+    ch?: StereoLevels;
+    /** Automation level 0–1 when this deck shows the Auto DJ ("Auto DJ in the decks"). */
+    level?: number;
+    /** The entry describes what automation plays under this deck letter. */
+    auto?: boolean;
+  }[];
 }
 
 /** Commands API → worker. */

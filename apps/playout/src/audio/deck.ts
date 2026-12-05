@@ -6,7 +6,7 @@
  */
 import { spawn, type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
-import { BYTES_PER_FRAME, RingBuffer, SAMPLE_RATE, trackGainAt } from "@radio/core";
+import { BYTES_PER_FRAME, RingBuffer, SAMPLE_RATE, trackGainAt, type Meter } from "@radio/core";
 
 export interface DeckSource {
   /** File path, or `lavfi:<graph>` for generated audio (tests/emergency tone). */
@@ -37,6 +37,8 @@ export class Deck extends EventEmitter {
   private stderr = "";
   state: DeckState = "idle";
   underruns = 0;
+  /** Own level meter on a mixer bus (the automation decks shown in studio deck A/B). */
+  meter: Meter | null = null;
   /** Extra gain multiplier (cut fades, manual fades). */
   private rampFrom = 1;
   private rampTo = 1;
@@ -75,6 +77,17 @@ export class Deck extends EventEmitter {
 
   get remaining(): number {
     return this.duration - this.position;
+  }
+
+  /** A fade ramp down to silence is running (or waiting out its hold). */
+  get fadingOut(): boolean {
+    return this.rampFrames > 0 && this.rampTo === 0;
+  }
+
+  /** Current fade level 0–1 (built-in fades × fade ramps, loudness gain left out), for display. */
+  get level(): number {
+    const dur = Number.isFinite(this.duration) ? this.duration : 1e9;
+    return trackGainAt(this.position, dur, this.fadeInSec, this.fadeOutSec, 0) * this.rampGain();
   }
 
   get bufferedSeconds(): number {

@@ -109,7 +109,9 @@ describe("studio players + manual mode", () => {
     // Automation is silent (faded out and held), the player is on air.
     expect(t.levels.automation ?? -120).toBeLessThan(-60);
     expect(t.levels["player:A"]).toBeGreaterThan(-20);
-    expect(t.engine.getState().nowPlaying).toBeNull();
+    // Now playing follows the player on air (manual tracks are logged too).
+    expect(t.engine.getState().nowPlaying?.title).toBe("Player A");
+    expect(t.started).toEqual(["Auto", "Player A"]);
     expect(player(t.engine, "A").position).toBeGreaterThan(3);
 
     t.engine.setManual(false);
