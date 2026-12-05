@@ -17,7 +17,7 @@ import { randomUUID } from "node:crypto";
 import { pipeline } from "node:stream/promises";
 import { z } from "zod";
 import type { AppContext } from "../context.js";
-import { HttpError, audit, guard, idParam, notFound, parse } from "../http.js";
+import { HttpError, audit, guard, idParam, notFound, parse, sendFileRange } from "../http.js";
 import { analyzeMedia, recomputeAllAutocue, recomputeAutocue } from "../services/media/loudness.js";
 import { applySuggestion, suggestForMedia } from "../services/media/metadata-lookup.js";
 import { saveArtwork } from "../services/media/probe.js";
@@ -455,7 +455,6 @@ export async function libraryRoutes(app: FastifyInstance, ctx: AppContext): Prom
       const { id } = parse(idParam, req.params);
       const media = repos.media.get(id);
       if (!media || !existsSync(media.path)) throw notFound("media file");
-      const size = statSync(media.path).size;
       const type =
         {
           ".mp3": "audio/mpeg",
@@ -466,19 +465,7 @@ export async function libraryRoutes(app: FastifyInstance, ctx: AppContext): Prom
           ".m4a": "audio/mp4",
           ".aac": "audio/aac",
         }[extname(media.path).toLowerCase()] ?? "application/octet-stream";
-      const range = /bytes=(\d*)-(\d*)/.exec(req.headers.range ?? "");
-      reply.header("accept-ranges", "bytes").type(type);
-      if (range) {
-        const start = range[1] ? Number(range[1]) : 0;
-        const end = range[2] ? Math.min(Number(range[2]), size - 1) : size - 1;
-        reply
-          .status(206)
-          .header("content-range", `bytes ${start}-${end}/${size}`)
-          .header("content-length", String(end - start + 1));
-        return reply.send(createReadStream(media.path, { start, end }));
-      }
-      reply.header("content-length", String(size));
-      return reply.send(createReadStream(media.path));
+      return sendFileRange(req, reply, media.path, type);
     },
   );
 

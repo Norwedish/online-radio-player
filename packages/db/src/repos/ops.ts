@@ -702,6 +702,25 @@ export class HistoryRepository {
     };
   }
 
+  /** Totals for the stats tiles (S13): plays, distinct tracks and distinct artists. */
+  totals(
+    since: string,
+    until: string,
+  ): { plays: number; uniqueTracks: number; uniqueArtists: number } {
+    const row = this.db
+      .prepare(
+        `SELECT COUNT(*) AS plays, COUNT(DISTINCT h.media_id) AS tracks, COUNT(DISTINCT m.artist) AS artists
+         FROM play_history h JOIN media m ON m.id = h.media_id
+         WHERE h.station_id = ? AND h.started_at >= ? AND h.started_at < ?`,
+      )
+      .get(this.stationId, since, until) as Raw;
+    return {
+      plays: Number(row.plays ?? 0),
+      uniqueTracks: Number(row.tracks ?? 0),
+      uniqueArtists: Number(row.artists ?? 0),
+    };
+  }
+
   purgeBefore(before: string): number {
     return this.db
       .prepare("DELETE FROM play_history WHERE station_id = ? AND started_at < ?")
@@ -761,6 +780,16 @@ export class ListenerStatsRepository {
       )
       .get(this.stationId, since, until) as Raw;
     return Number(row.peak ?? 0);
+  }
+
+  /** Mean of the per-sample totals (all mounts summed), rounded to one decimal; 0 without samples. */
+  average(since: string, until = "9999"): number {
+    const row = this.db
+      .prepare(
+        "SELECT AVG(total) AS avg FROM (SELECT ts, SUM(listeners) AS total FROM listener_stats WHERE station_id = ? AND ts >= ? AND ts <= ? GROUP BY ts)",
+      )
+      .get(this.stationId, since, until) as Raw;
+    return Math.round(Number(row.avg ?? 0) * 10) / 10;
   }
 
   purgeBefore(before: string): number {

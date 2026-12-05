@@ -272,6 +272,7 @@ and, for signed-in users, the full `playout:state`. Events then arrive as `{ "ty
 | GET    | `/api/stats/history`          | `stats:view`        | Played history                              |
 | GET    | `/api/stats/airplay`          | `stats:view`        | Airplay analytics                           |
 | GET    | `/api/stats/export`           | `stats:view`        | CSV export (history                         | listeners | airplay | shifts) |
+| GET    | `/api/stats/summary`          | `stats:view`        | Tiles: listeners now/peak/avg, plays, live  |
 | GET    | `/api/settings`               | `settings:view`     | Station + typed settings                    |
 | PATCH  | `/api/settings`               | `settings:manage`   | Update settings and/or station branding     |
 | GET    | `/api/settings/audio`         | `settings:view`     | audio settings                              |

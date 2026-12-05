@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { join } from "node:path";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import type { FastifyInstance } from "fastify";
 import WebSocket from "ws";
 import { hashPassword, sha256 } from "@radio/db";
@@ -1048,6 +1048,86 @@ describe("WebSocket (M6.2)", () => {
     expect(msgs[0]).toMatchObject({ type: "hello", data: { authenticated: true } });
     const t0 = Date.now();
     ctx.sync.onWorkerEvent("now_playing", { title: "Live update" });
+
+  it("S13 summarises plays, unique tracks/artists, listeners and live sessions", async () => {
+    const since = new Date(Date.now() - 60_000).toISOString();
+    const before = (await as(operator, "GET", `/api/stats/summary?since=${since}`)).json();
+    const a = ctx.repos.media.upsert({
+      path: "/lib/s1.mp3",
+      title: "S1",
+      artist: "Sum A",
+      duration: 10,
+      status: "ok",
+    }).row;
+    const b = ctx.repos.media.upsert({
+      path: "/lib/s2.mp3",
+      title: "S2",
+      artist: "Sum B",
+      duration: 10,
+      status: "ok",
+    }).row;
+    for (const m of [a, a, b])
+      ctx.repos.history.start({
+        mediaId: m.id,
+        planId: null,
+        startedAt: new Date().toISOString(),
+        source: "automation",
+      });
+    const now = new Date().toISOString();
+    ctx.repos.listeners.record(now, [
+      { mount: "/a", listeners: 3 },
+      { mount: "/b", listeners: 5 },
+    ]);
+    const res = await as(operator, "GET", `/api/stats/summary?since=${since}`);
+    expect(res.statusCode, res.body).toBe(200);
+    const s = res.json();
+    expect(s.plays - before.plays).toBe(3);
+    expect(s.uniqueTracks - before.uniqueTracks).toBe(2);
+    expect(s.uniqueArtists - before.uniqueArtists).toBe(2);
+    expect(s.peakListeners).toBeGreaterThanOrEqual(8);
+    expect(s.averageListeners).toBeGreaterThan(0);
+    expect(typeof s.listeningNow).toBe("number");
+    expect(typeof s.liveSessions).toBe("number");
+  });
+});
+
+describe("S10 recording range requests", () => {
+  it("serves byte ranges, suffix ranges and 416 past the end", async () => {
+    const path = join(env.dir, "rec-range.flac");
+    writeFileSync(path, Buffer.from(Array.from({ length: 100 }, (_, i) => i)));
+    const s = ctx.repos.live.start({ userId: null, mode: "duck", recordedPath: path });
+    const url = `/api/live/recordings/${s.id}`;
+
+    const full = await as(admin, "GET", url);
+    expect(full.statusCode).toBe(200);
+    expect(full.headers["accept-ranges"]).toBe("bytes");
+    expect(full.rawPayload.length).toBe(100);
+
+    const part = await app.inject({
+      method: "GET",
+      url,
+      headers: { cookie: admin.cookie, range: "bytes=10-19" },
+    });
+    expect(part.statusCode).toBe(206);
+    expect(part.headers["content-range"]).toBe("bytes 10-19/100");
+    expect([...part.rawPayload]).toEqual([10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+
+    const tail = await app.inject({
+      method: "GET",
+      url,
+      headers: { cookie: admin.cookie, range: "bytes=-5" },
+    });
+    expect(tail.statusCode).toBe(206);
+    expect(tail.headers["content-range"]).toBe("bytes 95-99/100");
+
+    const past = await app.inject({
+      method: "GET",
+      url,
+      headers: { cookie: admin.cookie, range: "bytes=200-" },
+    });
+    expect(past.statusCode).toBe(416);
+    expect(past.headers["content-range"]).toBe("bytes */100");
+  });
     while (!msgs.some((m) => m.type === "playout:now-playing") && Date.now() - t0 < 1000)
       await new Promise((r) => setTimeout(r, 5));
     expect(Date.now() - t0).toBeLessThan(200);

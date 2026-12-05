@@ -1,11 +1,20 @@
 /** Playout control, live studio, events, triggers (PLAN §6.7, M6, M8). */
 import type { FastifyInstance, FastifyRequest } from "fastify";
-import { createReadStream, existsSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { z } from "zod";
 import { randomToken } from "@radio/db";
 import { can, studioPlayerIdSchema, type CommandType, type QueueItem } from "@radio/shared";
 import type { AppContext } from "../context.js";
-import { HttpError, audit, guard, guardAny, idParam, notFound, parse } from "../http.js";
+import {
+  HttpError,
+  audit,
+  guard,
+  guardAny,
+  idParam,
+  notFound,
+  parse,
+  sendFileRange,
+} from "../http.js";
 import { mediaQueueItem } from "../services/queue-items.js";
 
 const controlLimit = { rateLimit: { max: 120, timeWindow: "1 minute" } };
@@ -528,10 +537,9 @@ export async function playoutRoutes(app: FastifyInstance, ctx: AppContext): Prom
       const { id } = parse(idParam, req.params);
       const s = repos.live.get(id);
       if (!s?.recorded_path || !existsSync(s.recorded_path)) throw notFound("recording");
-      reply
-        .header("content-disposition", `attachment; filename="live-${id}.flac"`)
-        .header("content-length", String(statSync(s.recorded_path).size));
-      return reply.type("audio/flac").send(createReadStream(s.recorded_path));
+      // Range requests let the admin app stream and seek instead of downloading first (S10).
+      reply.header("content-disposition", `attachment; filename="live-${id}.flac"`);
+      return sendFileRange(req, reply, s.recorded_path, "audio/flac");
     },
   );
 

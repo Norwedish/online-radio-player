@@ -290,6 +290,28 @@ export async function operationsRoutes(app: FastifyInstance, ctx: AppContext): P
   );
 
   app.get(
+    "/api/stats/summary",
+    {
+      preHandler: guard("stats:view"),
+      config: {
+        summary: "Stats tiles: listeners now/peak/average, plays, live sessions",
+        tags: ["stats"],
+      },
+    },
+    async (req) => {
+      const r = resolveRange(parse(range, req.query));
+      return {
+        ...r,
+        listeningNow: ctx.sync.listeners,
+        peakListeners: repos.listeners.peak(r.since, r.until),
+        averageListeners: repos.listeners.average(r.since, r.until),
+        ...repos.history.totals(r.since, r.until),
+        liveSessions: repos.live.list({ since: r.since, until: r.until, limit: 5000 }).length,
+      };
+    },
+  );
+
+  app.get(
     "/api/stats/history",
     { preHandler: guard("stats:view"), config: { summary: "Played history", tags: ["stats"] } },
     async (req) => {

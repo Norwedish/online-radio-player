@@ -1,5 +1,6 @@
 /** Shared HTTP helpers: auth context, permission guards, CSRF, audit, errors. */
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { createReadStream, statSync } from "node:fs";
 import { z, ZodError } from "zod";
 import type { PublicUser } from "@radio/db";
 import { can, type Permission } from "@radio/shared";
@@ -130,6 +131,44 @@ export function parse<T extends z.ZodTypeAny>(schema: T, value: unknown): z.infe
 }
 
 export const idParam = z.object({ id: z.coerce.number().int().positive() });
+
+/**
+ * Streams a file with HTTP Range support (single range): `bytes=a-b`, `bytes=a-` and the suffix
+ * form `bytes=-n`. A range that starts past the end gets 416. Used by media preview and recordings
+ * so players can seek without downloading the whole file.
+ */
+export function sendFileRange(
+  req: FastifyRequest,
+  reply: FastifyReply,
+  path: string,
+  type: string,
+): FastifyReply {
+  const size = statSync(path).size;
+  reply.header("accept-ranges", "bytes").type(type);
+  const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? "");
+  if (m && (m[1] || m[2])) {
+    let start: number;
+    let end: number;
+    if (!m[1]) {
+      // Suffix: the last n bytes.
+      start = Math.max(0, size - Number(m[2]));
+      end = size - 1;
+    } else {
+      start = Number(m[1]);
+      end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+    }
+    if (start >= size || start > end) {
+      return reply.status(416).header("content-range", `bytes */${size}`).send();
+    }
+    reply
+      .status(206)
+      .header("content-range", `bytes ${start}-${end}/${size}`)
+      .header("content-length", String(end - start + 1));
+    return reply.send(createReadStream(path, { start, end }));
+  }
+  reply.header("content-length", String(size));
+  return reply.send(createReadStream(path));
+}
 
 export function sendError(
   reply: FastifyReply,
