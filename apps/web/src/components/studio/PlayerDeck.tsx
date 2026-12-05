@@ -9,6 +9,7 @@ import {
   Eject,
   FolderOpen,
   Headphones,
+  Lock,
   Pause,
   Play,
   Repeat,
@@ -18,7 +19,7 @@ import {
 } from "lucide-react";
 import { useLive } from "../../hooks/live";
 import { trackLine } from "../../lib/format";
-import type { StudioPlayer } from "../../lib/types";
+import type { AutoDeck, StudioPlayer } from "../../lib/types";
 import { command } from "../console";
 import { VuBar } from "../meters";
 import { Badge, Button, cx } from "../ui";
@@ -43,15 +44,34 @@ const STATUS: Record<
   empty: { label: "Empty", tone: "neutral" },
 };
 
+/** Status label while the deck shows the Auto DJ. */
+function autoStatus(
+  player: StudioPlayer,
+  note: AutoDeck["note"],
+): { label: string; tone: "bad" | "warn" | "good" | "neutral" } {
+  if (note === "emergency") return { label: "Emergency", tone: "neutral" };
+  if (player.status === "paused")
+    return { label: note === "live" ? "Paused (live)" : "Paused", tone: "warn" };
+  if (player.status === "playing") return { label: "On air", tone: "bad" };
+  if (player.status === "loaded") return { label: "Next", tone: "good" };
+  return { label: "Empty", tone: "neutral" };
+}
+
 export function PlayerDeck({
   player,
   controls,
+  auto = null,
   onLoad,
   onPreview,
   side = player.id === "A" ? "right" : "left",
 }: {
   player: StudioPlayer;
   controls: boolean;
+  /**
+   * The deck shows what the Auto DJ plays under this letter ("Auto DJ in the decks"):
+   * transport and loading are locked, a thin bar shows the Auto DJ level.
+   */
+  auto?: { note: AutoDeck["note"]; level: number } | null;
   /** Where the vertical meter and fader sit: facing the other player (A right, B left). */
   side?: "left" | "right";
   /** Open the library drawer to load this player. */
@@ -64,8 +84,15 @@ export function PlayerDeck({
   const [gain, setGain] = useState<number | null>(null);
   const item = player.item;
   const base = `/api/studio/players/${id}`;
+  const isAuto = auto !== null;
+  // Meter entries describe the Auto DJ deck only while the worker says so (avoids a stale frame).
+  const liveFits = Boolean(live) && Boolean(live?.auto) === isAuto;
+  /** Operator controls: off while the Auto DJ owns the deck. */
+  const ctl = controls && !isAuto;
+  const status = isAuto ? autoStatus(player, auto.note) : STATUS[player.status];
+  const autoLevel = isAuto ? (liveFits && live?.level !== undefined ? live.level : auto.level) : 0;
   // Live position from the meter stream while the player runs; the state otherwise.
-  const pos = player.status === "playing" && live ? live.position : player.position;
+  const pos = player.status === "playing" && live && liveFits ? live.position : player.position;
   const dur = item?.duration ?? 0;
   const remaining = Math.max(0, dur - pos);
   const intro = item?.intro ?? null;
@@ -79,13 +106,13 @@ export function PlayerDeck({
   const pct = (v: number) => (dur > 0 ? Math.min(100, Math.max(0, (v / dur) * 100)) : 0);
 
   const seekAt = (e: MouseEvent<HTMLDivElement>) => {
-    if (!controls || !item || dur <= 0) return;
+    if (!ctl || !item || dur <= 0) return;
     const r = e.currentTarget.getBoundingClientRect();
     const position = ((e.clientX - r.left) / r.width) * dur;
     void command(`${base}/seek`, { position: Math.max(0, Math.min(dur - 0.2, position)) });
   };
   const seekKey = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (!controls || !item) return;
+    if (!ctl || !item) return;
     const step = e.shiftKey ? 10 : 2;
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
       e.preventDefault();
@@ -108,7 +135,7 @@ export function PlayerDeck({
     <section
       aria-label={`Player ${id}`}
       onDragOver={(e) => {
-        if (!controls || !isMediaDrag(e)) return;
+        if (!ctl || !isMediaDrag(e)) return;
         e.preventDefault();
         e.dataTransfer.dropEffect = onAir ? "none" : "copy";
         if (!dropOver) setDropOver(true);
@@ -131,7 +158,8 @@ export function PlayerDeck({
       // No own card: both players share one (Studio). On air: a red inner edge on this half.
       className={cx(
         "relative flex gap-3 rounded-lg p-4",
-        onAir && "bg-clip/5 ring-1 ring-inset ring-clip/60",
+        onAir && auto?.note !== "emergency" && "bg-clip/5 ring-1 ring-inset ring-clip/60",
+        auto?.note === "emergency" && "opacity-50 grayscale",
       )}
     >
       {dropOver ? (
@@ -155,7 +183,9 @@ export function PlayerDeck({
           >
             {id}
           </span>
-          <Badge tone={STATUS[player.status].tone}>{STATUS[player.status].label}</Badge>
+          <Badge tone={status.tone}>{status.label}</Badge>
+          {isAuto ? <Badge tone="info">Auto DJ</Badge> : null}
+          {auto?.note === "event" ? <Badge tone="warn">event</Badge> : null}
           {player.fading ? <Badge tone="warn">fading</Badge> : null}
           {player.loop ? <Badge tone="info">loop</Badge> : null}
           {player.autoNext ? <Badge tone="info">auto-next</Badge> : null}
@@ -217,7 +247,7 @@ export function PlayerDeck({
         {/* Progress: click or arrow keys to seek; markers for cue, intro and outro. */}
         <div
           role="slider"
-          tabIndex={controls && item ? 0 : -1}
+          tabIndex={ctl && item ? 0 : -1}
           aria-label={`Player ${id} position`}
           aria-valuemin={0}
           aria-valuemax={Math.round(dur)}
@@ -227,7 +257,7 @@ export function PlayerDeck({
           onKeyDown={seekKey}
           className={cx(
             "relative h-6 overflow-hidden rounded bg-desk",
-            controls && item ? "cursor-pointer" : "",
+            ctl && item ? "cursor-pointer" : "",
           )}
         >
           {intro !== null ? (
@@ -260,7 +290,27 @@ export function PlayerDeck({
           />
         </div>
 
-        {controls ? (
+        {controls && isAuto ? (
+          <div className="flex min-h-[5.5rem] items-start gap-2 rounded bg-desk px-3 py-2 text-sm text-muted">
+            <Lock className="mt-0.5 size-4 shrink-0" aria-hidden />
+            <p className="flex-1">
+              {auto.note === "emergency"
+                ? "The emergency loop is on air."
+                : "The Auto DJ plays in this deck. Take manual control to use it."}
+            </p>
+            <Button
+              size="sm"
+              tone="ghost"
+              disabled={!item}
+              onClick={onPreview}
+              title="Pre-listen in your headphones"
+            >
+              <Headphones className="size-4" />
+              <span className="sr-only">Pre-listen deck {id}</span>
+            </Button>
+          </div>
+        ) : null}
+        {ctl ? (
           <>
             <div className="flex flex-wrap items-center gap-2">
               <Button
@@ -374,7 +424,7 @@ export function PlayerDeck({
             min={-40}
             max={6}
             step={0.5}
-            disabled={!controls}
+            disabled={!ctl}
             value={Math.max(-40, shownGain)}
             onChange={(e) => {
               const v = Number(e.target.value);
@@ -382,7 +432,7 @@ export function PlayerDeck({
             }}
             onPointerUp={sendGain}
             onKeyUp={sendGain}
-            onDoubleClick={() => command(base, { gainDb: 0 }, "PATCH")}
+            onDoubleClick={() => ctl && command(base, { gainDb: 0 }, "PATCH")}
             aria-label={`Player ${id} fader`}
             title="Double-click for 0 dB"
             // Vertical, bottom = −∞ (writing-mode range inputs: Chrome, Edge, Firefox, Safari 17+).
@@ -395,15 +445,43 @@ export function PlayerDeck({
             Fader
           </label>
         </div>
+        {isAuto ? <AutoLevelBar level={autoLevel} deck={id} /> : null}
         <VuBar
           vertical
           scaleSide={side === "right" ? "left" : "right"}
           label={`Level ${id}`}
-          peak={live?.peak ?? -120}
-          ch={live?.ch}
+          peak={liveFits ? (live?.peak ?? -120) : -120}
+          ch={liveFits ? live?.ch : undefined}
         />
       </div>
     </section>
+  );
+}
+
+/**
+ * Thin vertical bar next to the fader: the Auto DJ level of this deck (0–100 %). It drops
+ * as the outgoing track fades out during a crossfade.
+ */
+function AutoLevelBar({ level, deck }: { level: number; deck: string }) {
+  const pct = Math.round(Math.min(1, Math.max(0, level)) * 100);
+  return (
+    <div
+      className="flex flex-col items-center gap-1.5"
+      role="meter"
+      aria-label={`Auto DJ level deck ${deck}`}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={pct}
+      title={`Auto DJ level ${pct}%`}
+    >
+      <div className="relative w-1.5 flex-1 overflow-hidden rounded-full bg-desk">
+        <span
+          className="absolute inset-x-0 bottom-0 rounded-full bg-info transition-[height] duration-100 ease-linear"
+          style={{ height: `${pct}%` }}
+        />
+      </div>
+      <span className="text-[10px] uppercase tracking-wider text-faint">Auto</span>
+    </div>
   );
 }
 

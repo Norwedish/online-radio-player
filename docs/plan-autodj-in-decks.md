@@ -1,6 +1,6 @@
 # Plan: Auto DJ in de decks A/B
 
-Status: in uitvoering op branch `feat/autodj-in-decks`.
+Status: uitgevoerd op branch `feat/autodj-in-decks` (tests: `apps/playout/src/autodecks.test.ts`).
 
 ## Doel
 

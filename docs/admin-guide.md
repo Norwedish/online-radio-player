@@ -153,6 +153,15 @@ end and blinks red/yellow in the last 15 s, like the players:
   fades out and is held. **Hand back to Auto DJ** fades the players out; Auto DJ resumes the
   held track (or rejoins the schedule if a news boundary has passed). _Take manual control_ does the
   same without starting a player. In manual mode 60 s of silence hands back automatically.
+  Tracks you play in the players are logged in the play history and shown as now playing.
+- **Auto DJ in the decks** (_Settings → Audio → Show Auto DJ in studio decks A/B_, off by default):
+  the Auto DJ shows its tracks in the players, alternating A/B per track, with the next track
+  already cued in the other deck. During a crossfade both decks are on air and a thin **Auto** bar
+  next to each fader shows the Auto DJ level. The decks are locked while the Auto DJ runs (pre-listen
+  still works). _Take manual control_ keeps the track on air playing in its deck (no fade) and
+  empties the other deck (its track stays in the queue). _Hand back to Auto DJ_ lets the track on air
+  play out and then continues with the queue; a track you left cued or paused in the other deck is
+  played next.
 - Intro/outro markers are set per track in _Media library → track → Intro end / Outro start_; the
   crosshair button takes the position from the preview player.
 

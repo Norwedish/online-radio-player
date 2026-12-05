@@ -36,6 +36,8 @@ export function AutomationPanel({
   onVoiceOver: () => void;
 }) {
   const manual = Boolean(state?.studio?.manual);
+  // "Auto DJ in the decks": the track on air is shown in deck A/B, so only the buttons stay here.
+  const inDecks = Boolean(state?.studio?.autoDecks);
   return (
     <Panel
       title="Auto DJ"
@@ -51,14 +53,15 @@ export function AutomationPanel({
     >
       {manual ? (
         <p className="text-sm text-muted">
-          The studio players are on air. Auto DJ resumes the held track (or the schedule) when you
-          hand back.
+          {inDecks
+            ? "The studio players are on air. When you hand back, the Auto DJ lets the track on air play out and then continues with the queue."
+            : "The studio players are on air. Auto DJ resumes the held track (or the schedule) when you hand back."}
         </p>
-      ) : (
+      ) : inDecks ? null : (
         <NowPlayingCard np={state?.nowPlaying ?? null} paused={state?.paused} compact />
       )}
       {controls ? (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className={cx("flex flex-wrap items-center gap-2", (manual || !inDecks) && "mt-4")}>
           {state?.stopped ? (
             <Button tone="primary" onClick={() => command("/api/playout/play")} disabled={manual}>
               <Play className="size-4" /> Start Auto DJ

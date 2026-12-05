@@ -100,9 +100,14 @@ export default function Studio() {
     ? studio.players
     : [emptyPlayer("A"), emptyPlayer("B")];
   const byId = (id: StudioPlayerId) => players.find((p) => p.id === id) ?? emptyPlayer(id);
+  // "Auto DJ in the decks": the decks show (and are locked to) what the Auto DJ plays.
+  const autoDecks = Boolean(studio?.autoDecks);
+  const autoView = autoDecks && !manual && Boolean(studio?.auto);
+  const autoById = (id: StudioPlayerId) =>
+    autoView ? studio?.auto?.find((d) => d.id === id) : undefined;
   const loadable = {
-    A: byId("A").status !== "playing",
-    B: byId("B").status !== "playing",
+    A: !autoView && byId("A").status !== "playing",
+    B: !autoView && byId("B").status !== "playing",
   };
 
   // Keyboard: 1/2 play-pause the players; Space/→/R drive automation when it is on air.
@@ -121,6 +126,7 @@ export default function Studio() {
       )
         return;
       if (e.key === "1" || e.key === "2") {
+        if (autoView) return;
         const p = byId(e.key === "1" ? "A" : "B");
         if (!p.item) return;
         e.preventDefault();
@@ -150,9 +156,11 @@ export default function Studio() {
       <PageHeader
         title="Studio"
         description={
-          controls
-            ? "1 / 2 play or pause the players. While Auto DJ is on air: Space pauses, → skips, R replays."
-            : "Read-only view of the studio."
+          !controls
+            ? "Read-only view of the studio."
+            : autoView
+              ? "Space pauses the Auto DJ, → skips, R replays."
+              : "1 / 2 play or pause the players. While Auto DJ is on air: Space pauses, → skips, R replays."
         }
         actions={
           controls ? (
@@ -168,7 +176,9 @@ export default function Studio() {
                 <ConfirmButton
                   tone="default"
                   onConfirm={() => command("/api/studio/manual", { enabled: true })}
-                  confirmLabel="Confirm: fade out Auto DJ"
+                  confirmLabel={
+                    autoDecks ? "Confirm: take over (keeps playing)" : "Confirm: fade out Auto DJ"
+                  }
                 >
                   <Hand className="size-4" /> Take manual control
                 </ConfirmButton>
@@ -203,8 +213,12 @@ export default function Studio() {
         </span>
         <span className="text-muted">
           {manual
-            ? "You are driving the station with the players. Auto DJ is on hold; 60 s of silence hands it back automatically."
-            : "Auto DJ runs the station. Press play on a player to take over; cart pads play on top without taking over."}
+            ? autoDecks
+              ? "You are driving the station with the players. Hand back and the Auto DJ lets the track on air play out, then continues; 60 s of silence hands it back automatically."
+              : "You are driving the station with the players. Auto DJ is on hold; 60 s of silence hands it back automatically."
+            : autoDecks
+              ? "Auto DJ runs the station in decks A and B. Take manual control to use the decks: the track on air keeps playing. Cart pads play on top."
+              : "Auto DJ runs the station. Press play on a player to take over; cart pads play on top without taking over."}
         </span>
         {state?.live.active ? <Badge tone="bad">live mic {state.live.mode}</Badge> : null}
       </div>
@@ -213,19 +227,24 @@ export default function Studio() {
         <div className="flex min-w-0 flex-col gap-4">
           {/* Players A and B in one card; their meters meet in the middle. */}
           <div className="grid divide-y divide-line rounded-lg border border-line bg-panel lg:grid-cols-2 lg:divide-x lg:divide-y-0">
-            {(["A", "B"] as const).map((id) => (
-              <PlayerDeck
-                key={id}
-                player={byId(id)}
-                controls={controls && Boolean(studio)}
-                onLoad={openLibrary}
-                onPreview={() => {
-                  const it = byId(id).item;
-                  const c = it ? cueFromItem(it) : null;
-                  if (c) setCue({ ...c });
-                }}
-              />
-            ))}
+            {(["A", "B"] as const).map((id) => {
+              const auto = autoById(id);
+              const shown = auto ?? byId(id);
+              return (
+                <PlayerDeck
+                  key={id}
+                  player={shown}
+                  auto={auto ? { note: auto.note, level: auto.level } : null}
+                  controls={controls && Boolean(studio)}
+                  onLoad={openLibrary}
+                  onPreview={() => {
+                    const it = shown.item;
+                    const c = it ? cueFromItem(it) : null;
+                    if (c) setCue({ ...c });
+                  }}
+                />
+              );
+            })}
           </div>
           <AutomationPanel
             state={state}
