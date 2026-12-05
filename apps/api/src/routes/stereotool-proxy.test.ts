@@ -3,6 +3,7 @@ import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { join } from "node:path";
 import { writeFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
+import { gzipSync } from "node:zlib";
 import type { FastifyInstance } from "fastify";
 import WebSocket, { WebSocketServer } from "ws";
 import { hashPassword } from "@radio/db";
@@ -11,6 +12,7 @@ import { buildServer } from "../server.js";
 import { createTestEnv, type TestEnv } from "../test-utils.js";
 import {
   SHIM_JS,
+  inferContentType,
   rewriteCss,
   rewriteHtml,
   rewriteLocation,
@@ -112,6 +114,14 @@ describe("Stereo Tool proxy rewriting", () => {
     expect(w.WebSocket.OPEN).toBe(1);
   });
 
+  it("infers a missing content type from the path", () => {
+    expect(inferContentType("/")).toContain("text/html");
+    expect(inferContentType("/page/?a=1")).toContain("text/html");
+    expect(inferContentType("/js/app-min.js?x")).toContain("javascript");
+    expect(inferContentType("/css/styles.css")).toContain("text/css");
+    expect(inferContentType("/update0")).toBe("");
+  });
+
   it("does not forward the console's cookies or proxy headers", () => {
     const h = upstreamRequestHeaders(
       {
@@ -163,12 +173,16 @@ describe("Stereo Tool proxy (end to end)", () => {
       req.on("end", () => {
         seen.push({ method: req.method!, url: req.url!, headers: req.headers, body });
         if (req.url === "/") {
+          // Like the real Stereo Tool: pre-gzipped, empty Content-Type, whatever was asked.
           res.writeHead(200, {
-            "content-type": "text/html",
+            "content-type": "",
+            "content-encoding": "gzip",
             "x-frame-options": "DENY",
             "set-cookie": "sid=1; Path=/",
           });
-          res.end(`<html><head></head><body><script src="/app.js"></script></body></html>`);
+          res.end(
+            gzipSync(`<html><head></head><body><script src="/app.js"></script></body></html>`),
+          );
         } else if (req.url === "/style.css") {
           res.writeHead(200, { "content-type": "text/css" });
           res.end(`body{background:url(/bg.png)}`);
@@ -237,6 +251,8 @@ describe("Stereo Tool proxy (end to end)", () => {
       headers: { cookie: admin },
     });
     expect(res.statusCode).toBe(200);
+    expect(res.headers["content-type"]).toBe("text/html; charset=utf-8");
+    expect(res.headers["content-encoding"]).toBeUndefined();
     expect(res.headers["x-frame-options"]).toBe("SAMEORIGIN");
     expect(res.headers["set-cookie"]).toEqual(["sid=1; Path=/stereotool/"]);
     expect(res.body).toContain(`<script src="/stereotool/__console/shim.js"></script>`);
@@ -296,6 +312,27 @@ describe("Stereo Tool proxy (end to end)", () => {
       payload: "a=1",
     });
     expect(cross.statusCode).toBe(403);
+
+    // Behind a TLS proxy that rewrites Host: the browser's Sec-Fetch-Site decides.
+    const proxied = await app.inject({
+      method: "POST",
+      url: "/stereotool/update0/",
+      headers: {
+        cookie: admin,
+        host: "192.168.0.158",
+        origin: "https://radio.example",
+        "sec-fetch-site": "same-origin",
+      },
+      payload: "x",
+    });
+    expect(proxied.statusCode, proxied.body).toBe(200);
+    const crossSite = await app.inject({
+      method: "POST",
+      url: "/stereotool/update0/",
+      headers: { cookie: admin, "sec-fetch-site": "cross-site" },
+      payload: "x",
+    });
+    expect(crossSite.statusCode).toBe(403);
   });
 
   it("relays WebSockets", async () => {

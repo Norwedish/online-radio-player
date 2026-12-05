@@ -1,25 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseStereoToolWebUi, whitelistAllowsLoopback } from "./stereotool-web.js";
-
-describe("Stereo Tool whitelist and the loopback proxy", () => {
-  it.each([
-    ["127.0.0.1", true],
-    ["192.168.0.*", false],
-    ["192.168.0.*, 127.0.0.1", true],
-    ["127.*.*.*", true],
-    ["127.0.0.0/8", true],
-    ["127/8", true],
-    ["192/8", false],
-    ["0.0.0.0/0", true],
-    ["*", true],
-  ])("%s → %s", (list, allowed) => {
-    expect(whitelistAllowsLoopback(list)).toBe(allowed);
-  });
-
-  it("is unknown without a whitelist", () => {
-    expect(whitelistAllowsLoopback(null)).toBeNull();
-  });
-});
+import { parseStereoToolWebUi } from "./stereotool-web.js";
 
 describe("Stereo Tool web interface from the .sts", () => {
   it("reads enable, port and whitelist from [Stereo Tool Configuration]", () => {

@@ -4,12 +4,21 @@
  * it works over HTTPS and behind the console login (settings:manage); Stereo Tool's port
  * never has to be reachable from outside.
  *
- * Stereo Tool expects to live at "/". Root-relative URLs are moved under the prefix in HTML
- * and CSS, and a small script (SHIM_JS) does the same for fetch / XHR / WebSocket /
- * EventSource at runtime. URLs a script builds for elements it creates are not caught.
+ * Stereo Tool's web UI (v11) supports this itself: when "stereotool" is in the page path it
+ * builds every URL as `${location.protocol}//${host}<path up to>stereotool/…`, including
+ * its WebSocket (`…/stereotool/websocket/`, with an http(s) scheme) and the POST polling it
+ * falls back to. As a safety net, root-relative URLs are still moved under the prefix in
+ * HTML and CSS, and a small script (SHIM_JS) does the same for fetch / XHR / WebSocket /
+ * EventSource at runtime (and gives WebSocket a ws/wss scheme for older browsers).
+ *
+ * Quirks of its web server: HTTP/1.0, files pre-gzipped regardless of Accept-Encoding, and
+ * index.html with an empty Content-Type (filled in here; nosniff would block it otherwise).
+ * It listens on 127.0.0.1 only and lets loopback in whatever its whitelist says (seen on
+ * v11.08 with Whitelist=192.168.0.*).
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { request as httpRequest, type IncomingHttpHeaders, type IncomingMessage } from "node:http";
+import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
 import WebSocket from "ws";
 import type { AppContext } from "../context.js";
 import { CSRF_COOKIE, HttpError, SESSION_COOKIE, guard } from "../http.js";
@@ -112,7 +121,8 @@ export function upstreamRequestHeaders(
   }
   const origin = `http://${UPSTREAM_HOST}:${port}`;
   out.host = `${UPSTREAM_HOST}:${port}`;
-  out["accept-encoding"] = "identity"; // HTML/CSS are rewritten, so no compression
+  // HTML/CSS are rewritten, so ask for no compression (Stereo Tool gzips anyway; decoded below).
+  out["accept-encoding"] = "identity";
   if (headers.origin) out.origin = origin;
   if (typeof headers.referer === "string") {
     try {
@@ -178,9 +188,44 @@ export const SHIM_JS = `(function () {
 })();
 `;
 
+const TYPES: Record<string, string> = {
+  html: "text/html; charset=utf-8",
+  htm: "text/html; charset=utf-8",
+  js: "application/javascript; charset=utf-8",
+  mjs: "application/javascript; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  json: "application/json",
+  svg: "image/svg+xml",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  ico: "image/x-icon",
+  webp: "image/webp",
+  woff: "font/woff",
+  woff2: "font/woff2",
+  ttf: "font/ttf",
+};
+
+/** Content type from the request path; "/" and directory URLs are the index page. */
+export function inferContentType(url: string): string {
+  const path = url.split(/[?#]/)[0]!;
+  if (path.endsWith("/")) return TYPES.html!;
+  const ext = /\.([a-z0-9]+)$/i.exec(path)?.[1]?.toLowerCase();
+  return (ext && TYPES[ext]) || "";
+}
+
+function decode(body: Buffer, encoding: string): Buffer {
+  const enc = encoding.trim().toLowerCase();
+  if (enc === "gzip" || enc === "x-gzip") return gunzipSync(body);
+  if (enc === "deflate") return inflateSync(body);
+  if (enc === "br") return brotliDecompressSync(body);
+  return body;
+}
+
 function unreachablePage(port: number, reason: string): string {
   const esc = (s: string) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-  return `<!doctype html><meta charset="utf-8"><title>Stereo Tool unreachable</title><style>body{font:14px system-ui;background:#1b1e24;color:#e6e3dc;padding:2rem;max-width:42rem}code{color:#f5b942}</style><h1>Stereo Tool's web interface is not reachable</h1><p>The console could not connect to <code>${UPSTREAM_HOST}:${port}</code> (${esc(reason)}).</p><ul><li>Is Stereo Tool running, with "Enable web interface" on? Turning it on needs a Stereo Tool restart.</li><li>Does the preset's whitelist include <code>127.0.0.1</code>? The console connects from there.</li></ul>`;
+  return `<!doctype html><meta charset="utf-8"><title>Stereo Tool unreachable</title><style>body{font:14px system-ui;background:#1b1e24;color:#e6e3dc;padding:2rem;max-width:42rem}code{color:#f5b942}</style><h1>Stereo Tool's web interface is not reachable</h1><p>The console could not connect to <code>${UPSTREAM_HOST}:${port}</code> (${esc(reason)}).</p><ul><li>Is Stereo Tool running, with "Enable web interface" on? Turning it on needs a Stereo Tool restart.</li><li>Is the port in the preset (.sts) the one Stereo Tool listens on?</li></ul>`;
 }
 
 export async function stereotoolProxyRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
@@ -200,11 +245,18 @@ export async function stereotoolProxyRoutes(app: FastifyInstance, ctx: AppContex
     return cached.port;
   };
 
-  /** Mutations must come from the console's own pages (SameSite=Lax already covers most). */
+  /**
+   * Mutations must come from the console's own pages (SameSite=Lax already covers most).
+   * Sec-Fetch-Site is trusted first: a TLS proxy in front may rewrite Host, which would make
+   * an Origin/Host comparison refuse the console's own requests.
+   */
   const checkSameOrigin = (req: FastifyRequest) => {
     if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return;
-    if (req.headers["sec-fetch-site"] === "cross-site")
+    const site = req.headers["sec-fetch-site"];
+    if (site) {
+      if (site === "same-origin" || site === "none") return;
       throw new HttpError(403, "cross_site", "cross-site request refused");
+    }
     const origin = req.headers.origin;
     if (origin && origin !== "null") {
       let host: string | null = null;
@@ -213,7 +265,10 @@ export async function stereotoolProxyRoutes(app: FastifyInstance, ctx: AppContex
       } catch {
         // falls through to the refusal
       }
-      if (host !== req.headers.host)
+      const forwarded = String(req.headers["x-forwarded-host"] ?? "")
+        .split(",")[0]!
+        .trim();
+      if (host !== req.headers.host && host !== forwarded)
         throw new HttpError(403, "cross_site", "cross-origin request refused");
     }
   };
@@ -255,14 +310,20 @@ export async function stereotoolProxyRoutes(app: FastifyInstance, ctx: AppContex
         reply.header(k, (Array.isArray(v) ? v : [v]).map(rewriteSetCookie));
       else reply.header(k, v);
     }
-    const type = String(res.headers["content-type"] ?? "");
+    // Stereo Tool sends some files (index.html) with an empty Content-Type; with nosniff
+    // the browser would refuse them, so fill it in from the path.
+    const type = String(res.headers["content-type"] ?? "").trim() || inferContentType(req.url);
+    if (type) reply.header("content-type", type);
     const html = /text\/html/i.test(type);
     if (req.method !== "HEAD" && (html || /text\/css/i.test(type))) {
       const chunks: Buffer[] = [];
       for await (const c of res) chunks.push(c as Buffer);
+      // Stereo Tool serves pre-gzipped files whatever Accept-Encoding says.
+      const raw = decode(Buffer.concat(chunks), String(res.headers["content-encoding"] ?? ""));
       // latin1 maps bytes 1:1, so the (ASCII) rewrite never mangles other encodings.
-      const body = Buffer.concat(chunks).toString("latin1");
+      const body = raw.toString("latin1");
       reply.removeHeader("content-length");
+      reply.removeHeader("content-encoding");
       return reply.send(Buffer.from(html ? rewriteHtml(body) : rewriteCss(body), "latin1"));
     }
     return reply.send(res);

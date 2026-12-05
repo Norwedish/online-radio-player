@@ -50,13 +50,6 @@ export default function StereoTool() {
           Open in new tab <ExternalLink className="size-3.5" aria-hidden />
         </a>
       </div>
-      {webUi.loopbackAllowed === false ? (
-        <p className="border-b border-line bg-tally/10 px-4 py-2 text-sm">
-          The preset's whitelist (<code>{webUi.whitelist}</code>) does not include{" "}
-          <code>127.0.0.1</code>. The console reaches Stereo Tool from there, so add it to the
-          whitelist (for example <code>{webUi.whitelist}, 127.0.0.1</code>).
-        </p>
-      ) : null}
       <iframe
         title="Stereo Tool web interface"
         src={PROXY_URL}
