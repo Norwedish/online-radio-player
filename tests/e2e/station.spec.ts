@@ -84,20 +84,22 @@ test("studio players: playing A takes over from automation, hand back resumes it
   const library = page.getByRole("region", { name: "Library" });
   await expect(library.getByLabel("Search the library")).toBeFocused();
   await library.getByLabel("Search the library").fill("Coastline");
-  await library
-    .getByRole("button", { name: /into player A$/ })
-    .first()
-    .click();
+  // The drawer debounces typing by 250 ms. Wait until the filtered list has
+  // rendered before clicking or dragging a row: a row re-rendered mid-drag
+  // silently cancels the drag, which made this test flaky in CI.
+  const track = library.getByRole("listitem").filter({ hasText: "Coastline" }).first();
+  await expect(track).toBeVisible();
+  await track.getByRole("button", { name: /into player A$/ }).click();
   await expect(a.getByText("Cued", { exact: true })).toBeVisible();
   // Drag-and-drop from the drawer onto player B.
   const b = page.getByRole("region", { name: "Player B" });
-  await library.getByRole("listitem").first().dragTo(b);
+  await track.dragTo(b);
   await expect(b.getByText("Cued", { exact: true })).toBeVisible();
   // …and onto pre-listen.
   const prelisten = page
     .locator("section")
     .filter({ has: page.getByRole("heading", { name: "Pre-listen" }) });
-  await library.getByRole("listitem").first().dragTo(prelisten);
+  await track.dragTo(prelisten);
   await expect(prelisten).toContainText("Coastline");
   // Closed, only the tab button remains (the drawer would cover the decks on this screen).
   await library.getByRole("button", { name: "Close the library" }).click();
