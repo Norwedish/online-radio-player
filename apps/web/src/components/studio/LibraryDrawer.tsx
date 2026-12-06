@@ -54,6 +54,21 @@ export function LibraryDrawer({
   // While a track is dragged the drawer fades and lets the pointer through, so the
   // queue rows it covers can take the drop.
   const [dragging, setDragging] = useState(false);
+  // The fade starts on the next frame so the browser has captured the drag image
+  // first. Cancel it when the drag ends sooner, or the drawer stays click-through.
+  const dragFrame = useRef<number | null>(null);
+  const endDragFade = () => {
+    if (dragFrame.current !== null) {
+      cancelAnimationFrame(dragFrame.current);
+      dragFrame.current = null;
+    }
+  };
+  useEffect(
+    () => () => {
+      if (dragFrame.current !== null) cancelAnimationFrame(dragFrame.current);
+    },
+    [],
+  );
   const searchRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -240,8 +255,16 @@ export function LibraryDrawer({
                 loadable={loadable}
                 onPreview={() => onPreview(m)}
                 // Next frame: the browser has taken the drag image by then.
-                onDragStart={() => requestAnimationFrame(() => setDragging(true))}
-                onDragEnd={() => setDragging(false)}
+                onDragStart={() => {
+                  dragFrame.current = requestAnimationFrame(() => {
+                    dragFrame.current = null;
+                    setDragging(true);
+                  });
+                }}
+                onDragEnd={() => {
+                  endDragFade();
+                  setDragging(false);
+                }}
               />
             ))}
           </ul>
