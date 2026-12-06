@@ -284,8 +284,14 @@ export class GeneratorService {
       settings.separation_track_hours,
       settings.separation_artist_hours,
     );
-    const from = addDays(date, -1);
-    const since = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    // Cover the configured window: a larger separation needs older plans/airplay
+    // than the default 1–2 days, otherwise it is only partly enforced.
+    const windowMs =
+      Math.max(settings.separation_track_hours, settings.separation_artist_hours) * 3_600_000;
+    const from = addDays(date, -Math.max(1, Math.ceil(windowMs / 86_400_000)));
+    const since = new Date(
+      Date.now() - Math.max(2 * 86_400_000, windowMs + 86_400_000),
+    ).toISOString();
     for (const h of this.repos.history.playedSince(since))
       sep.add(h.media_id, h.artist, Date.parse(h.started_at));
     for (const p of this.repos.schedule.plannedSince(from)) {
@@ -294,6 +300,25 @@ export class GeneratorService {
       if (start !== null) sep.add(p.media_id, p.artist, start + p.start_seconds * 1000);
     }
     return sep;
+  }
+
+  /** Reason an hour is left untouched by a generate run (null = it will be rewritten). */
+  private skipReason(
+    date: string,
+    hour: number,
+    tz: string,
+    nowMs: number,
+    force: boolean,
+  ): string | null {
+    const guard = generationGuard(date, hour, tz, nowMs);
+    const override = this.overrideFor(date, hour);
+    if (guard === "on_air") return "on-air hour is never rewritten";
+    if (guard === "past" && !force) return "hour already passed";
+    if (guard === "nonexistent") return "hour does not exist (DST)";
+    if (override.disabled) return "hour disabled";
+    if (override.live) return "live hour";
+    if (override.locked && this.repos.schedule.plan(date, hour)) return "plan locked";
+    return null;
   }
 
   /** Default targets: the rest of today (future hours) or explicit hours. */
@@ -314,7 +339,21 @@ export class GeneratorService {
           new Date(nowMs).toISOString(),
         );
     const plays = this.repos.history.playCounts(new Date(nowMs - 7 * 86_400_000).toISOString());
-    const sep = this.separation(settings, date, new Set(hours.map((h) => `${date}:${h}`)));
+    const ordered = [...hours].sort((a, b) => a - b);
+    // Decide which hours will actually be rewritten *before* seeding separation.
+    // Skipped hours (on-air, past, locked, live, disabled) keep their plans, so
+    // those tracks must still count as already scheduled; otherwise a regenerated
+    // neighbouring hour could repeat them within the separation window.
+    const skips = new Map<number, string>();
+    for (const hour of ordered) {
+      const skipped = this.skipReason(date, hour, tz, nowMs, Boolean(req.force));
+      if (skipped) skips.set(hour, skipped);
+    }
+    const sep = this.separation(
+      settings,
+      date,
+      new Set(ordered.filter((h) => !skips.has(h)).map((h) => `${date}:${h}`)),
+    );
     if (mode === "christmas_news") {
       const christmas = this.repos.playlists.getByName(CHRISTMAS_PLAYLIST);
       const tracks = christmas ? this.repos.playlists.pool([christmas.id]).length : 0;
@@ -329,16 +368,8 @@ export class GeneratorService {
     const warnings: string[] = [];
     const changed: { date: string; hour: number }[] = [];
     try {
-      for (const hour of [...hours].sort((a, b) => a - b)) {
-        const guard = generationGuard(date, hour, tz, nowMs);
-        const override = this.overrideFor(date, hour);
-        let skipped: string | null = null;
-        if (guard === "on_air") skipped = "on-air hour is never rewritten";
-        else if (guard === "past" && !req.force) skipped = "hour already passed";
-        else if (guard === "nonexistent") skipped = "hour does not exist (DST)";
-        else if (override.disabled) skipped = "hour disabled";
-        else if (override.live) skipped = "live hour";
-        else if (override.locked && this.repos.schedule.plan(date, hour)) skipped = "plan locked";
+      for (const hour of ordered) {
+        const skipped = skips.get(hour) ?? null;
         if (skipped) {
           plans.push({
             date,
@@ -353,6 +384,7 @@ export class GeneratorService {
           continue;
         }
         const start = hourStartMs(date, hour, tz)!;
+        const override = this.overrideFor(date, hour);
         const pools = this.pool(date, hour, settings, plays);
         const result = generateHour({
           date,

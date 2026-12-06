@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { join } from "node:path";
 import { hourStartMs } from "@radio/core";
-import { hourPlaylistName, DECADE_PLAYLISTS } from "@radio/shared";
+import {
+  DECADE_PLAYLISTS,
+  GENERATOR_SETTINGS_DEFAULTS,
+  hourPlaylistName,
+  SCHEDULE_KEYS,
+} from "@radio/shared";
 import { createTestEnv, makeTone, type TestEnv } from "../test-utils.js";
 import { GeneratorScheduler, GeneratorService } from "./generator.js";
 import { scanLibrary } from "./media/scanner.js";
@@ -102,6 +107,51 @@ describe("GeneratorService (M3.4–M3.7)", () => {
     expect(t.plans[0]).toMatchObject({ date: "2030-05-03", hour: 0, skipped: null });
   });
 
+  it("reads track/artist separation from the stored scheduler settings", () => {
+    env.repos.schedule.setSetting(SCHEDULE_KEYS.generator, {
+      ...GENERATOR_SETTINGS_DEFAULTS,
+      separation_track_hours: 8,
+      separation_artist_hours: 2,
+    });
+    expect(service.settings()).toMatchObject({
+      separation_track_hours: 8,
+      separation_artist_hours: 2,
+    });
+  });
+
+  it("counts skipped (on-air/past) hours in separation when regenerating the rest", () => {
+    const date = "2030-05-02";
+    service.generate({ date, nowMs: at("2030-05-01", 12) });
+    const plan14 = env.repos.schedule.plan(date, 14)!;
+    const track = env.repos.schedule
+      .items(plan14.id)
+      .find((i) => i.kind === "music" && i.media_id !== null)!;
+    // Make the on-air track overwhelmingly likely to be picked again, but keep
+    // enough other tracks so a blocked pick never has to relax the rule.
+    for (const hour of [15, 16, 17]) {
+      const playlist = env.repos.playlists.getByName(hourPlaylistName(hour))!;
+      const others = env.repos.playlists
+        .items(playlist.id)
+        .filter((i) => i.media_id !== track.media_id)
+        .slice(0, 40)
+        .map((i) => ({ mediaId: i.media_id }));
+      env.repos.playlists.replaceItems(playlist.id, [
+        { mediaId: track.media_id!, weight: 100_000 },
+        ...others,
+      ]);
+    }
+    // A full rest-of-day run at 14:10 skips the on-air hour. Its tracks must still
+    // count as scheduled, so the next hours may not repeat them within four hours.
+    const r = service.generate({ date, nowMs: at(date, 14, 10) });
+    for (const hour of [15, 16, 17]) {
+      const plan = r.plans.find((p) => p.hour === hour)!;
+      expect(plan.skipped).toBeNull();
+      expect(plan.items.filter((i) => i.kind === "music").map((i) => i.mediaId)).not.toContain(
+        track.media_id,
+      );
+    }
+  });
+
   it("skips live and disabled hours and honours per-hour playlist overrides", () => {
     service.setOverride(9, { live: true });
     service.setOverride(10, { disabled: true });
@@ -185,9 +235,9 @@ describe("GeneratorService (M3.4–M3.7)", () => {
     addMedia(60, "Christmas", "xmas");
     service.setChristmasMode(true);
     const r = service.generate({ date: "2030-05-02", hours: [3], nowMs: at("2030-05-01", 12) });
-    expect(r.plans[0]!.items.filter((i) => i.kind === "news").map((i) => i.startSeconds)).toEqual(
-      [0, 1800],
-    );
+    expect(r.plans[0]!.items.filter((i) => i.kind === "news").map((i) => i.startSeconds)).toEqual([
+      0, 1800,
+    ]);
     const xmas = env.repos.playlists.getByName("Christmas")!.id;
     expect(
       r.plans[0]!.items.filter((i) => i.kind === "music").every((i) => i.playlistId === xmas),

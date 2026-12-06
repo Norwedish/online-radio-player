@@ -1,7 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { Eye, Lock, Mic, RefreshCw, Wand2 } from "lucide-react";
+import { Eye, Lock, Mic, RefreshCw, SlidersHorizontal, Wand2 } from "lucide-react";
 import { useAuth } from "../../hooks/auth";
 import { useLive } from "../../hooks/live";
 import { errorMessage, get, patch, post } from "../../lib/api";
@@ -132,6 +132,7 @@ export default function Schedule() {
   const [date, setDate] = useState<string>("");
   const [view, setView] = useState<number | null>(null);
   const [edit, setEdit] = useState<HourRow | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const schedule = useQuery({
     queryKey: ["schedule", date, planTick],
@@ -210,6 +211,9 @@ export default function Schedule() {
                     }
                   }}
                 />
+                <Button onClick={() => setSettingsOpen(true)}>
+                  <SlidersHorizontal className="size-4" /> Scheduler settings
+                </Button>
                 <Button tone="primary" busy={busy} onClick={() => generate()}>
                   <Wand2 className="size-4" /> Generate day
                 </Button>
@@ -337,7 +341,142 @@ export default function Schedule() {
           onSaved={refresh}
         />
       ) : null}
+      {settingsOpen && d ? (
+        <SchedulerSettings date={d.date} onClose={() => setSettingsOpen(false)} onSaved={refresh} />
+      ) : null}
     </>
+  );
+}
+
+/**
+ * Track/artist separation is the main dial: how long a song or artist must wait
+ * before the generator may schedule it again. A larger library allows a larger
+ * window; too large for the library makes the generator relax it with warnings.
+ */
+function SchedulerSettings({
+  date,
+  onClose,
+  onSaved,
+}: {
+  date: string;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const qc = useQueryClient();
+  const current = useQuery({
+    queryKey: ["schedule-template"],
+    queryFn: () =>
+      get<{
+        settings: { separation_track_hours: number; separation_artist_hours: number };
+      }>("/api/schedule/template"),
+  });
+  const [track, setTrack] = useState("");
+  const [artist, setArtist] = useState("");
+  const [regenerate, setRegenerate] = useState(true);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!current.data) return;
+    setTrack(String(current.data.settings.separation_track_hours));
+    setArtist(String(current.data.settings.separation_artist_hours));
+  }, [current.data]);
+  const save = async () => {
+    const trackHours = Number(track);
+    const artistHours = Number(artist);
+    if (
+      track.trim() === "" ||
+      artist.trim() === "" ||
+      !Number.isFinite(trackHours) ||
+      trackHours < 0 ||
+      trackHours > 168 ||
+      !Number.isFinite(artistHours) ||
+      artistHours < 0 ||
+      artistHours > 168
+    ) {
+      toast.error("Separation must be between 0 and 168 hours");
+      return;
+    }
+    setBusy(true);
+    try {
+      await patch("/api/schedule/template", {
+        settings: {
+          separation_track_hours: trackHours,
+          separation_artist_hours: artistHours,
+        },
+      });
+      if (regenerate) {
+        const r = await post<{ plans: { skipped: string | null }[] }>("/api/schedule/generate", {
+          date,
+        });
+        toast.success(
+          `Saved; regenerated ${r.plans.filter((p) => !p.skipped).length} upcoming hour(s)`,
+        );
+      } else {
+        toast.success("Scheduler settings saved");
+      }
+      void qc.invalidateQueries({ queryKey: ["schedule"] });
+      void qc.invalidateQueries({ queryKey: ["schedule-template"] });
+      onSaved();
+      onClose();
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Modal open onClose={onClose} title="Scheduler settings">
+      <div className="flex flex-col gap-5">
+        <p className="text-sm text-muted">
+          These windows apply to newly generated plans. Increase them if songs come back too
+          quickly; keep them within what your library can fill.
+        </p>
+        {current.isLoading ? <Spinner /> : null}
+        <Field
+          label="Repeat a track only after (hours)"
+          hint="Default 4. For example 8 keeps a song away for eight hours. 0 turns track separation off."
+          info="The generator refuses to schedule a track again until this much real time has passed. If the library is too small it relaxes the rule and adds a warning to the plan, so no hour is left empty."
+        >
+          {(id) => (
+            <Input
+              id={id}
+              type="number"
+              min={0}
+              max={168}
+              step={0.5}
+              value={track}
+              onChange={(e) => setTrack(e.target.value)}
+            />
+          )}
+        </Field>
+        <Field
+          label="Repeat an artist only after (hours)"
+          hint="Default 1. Prevents two songs by the same artist close together. 0 disables it."
+        >
+          {(id) => (
+            <Input
+              id={id}
+              type="number"
+              min={0}
+              max={168}
+              step={0.5}
+              value={artist}
+              onChange={(e) => setArtist(e.target.value)}
+            />
+          )}
+        </Field>
+        <Toggle
+          checked={regenerate}
+          onChange={setRegenerate}
+          label={`Regenerate the upcoming hours of ${date} after saving`}
+        />
+        <div className="flex justify-end gap-2">
+          <Button onClick={onClose}>Cancel</Button>
+          <Button tone="primary" busy={busy} onClick={save}>
+            Save
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
