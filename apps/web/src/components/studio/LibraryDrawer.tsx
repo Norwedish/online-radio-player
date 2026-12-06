@@ -55,17 +55,40 @@ export function LibraryDrawer({
   // queue rows it covers can take the drop.
   const [dragging, setDragging] = useState(false);
   // The fade starts on the next frame so the browser has captured the drag image
-  // first. Cancel it when the drag ends sooner, or the drawer stays click-through.
+  // first. A fast (or synthetic) drag can end before that frame, so the end is
+  // also watched window-wide: otherwise the drawer stays click-through.
   const dragFrame = useRef<number | null>(null);
+  const dragCleanup = useRef<(() => void) | null>(null);
   const endDragFade = () => {
     if (dragFrame.current !== null) {
       cancelAnimationFrame(dragFrame.current);
       dragFrame.current = null;
     }
   };
+  const finishDrag = () => {
+    endDragFade();
+    setDragging(false);
+    dragCleanup.current?.();
+    dragCleanup.current = null;
+  };
+  const startDrag = () => {
+    dragCleanup.current?.();
+    const stop = () => finishDrag();
+    const types = ["dragend", "drop", "mouseup", "pointerup"] as const;
+    for (const type of types) window.addEventListener(type, stop, true);
+    dragCleanup.current = () => {
+      for (const type of types) window.removeEventListener(type, stop, true);
+    };
+    dragFrame.current = requestAnimationFrame(() => {
+      dragFrame.current = null;
+      setDragging(true);
+    });
+  };
   useEffect(
     () => () => {
       if (dragFrame.current !== null) cancelAnimationFrame(dragFrame.current);
+      dragCleanup.current?.();
+      dragCleanup.current = null;
     },
     [],
   );
@@ -255,16 +278,8 @@ export function LibraryDrawer({
                 loadable={loadable}
                 onPreview={() => onPreview(m)}
                 // Next frame: the browser has taken the drag image by then.
-                onDragStart={() => {
-                  dragFrame.current = requestAnimationFrame(() => {
-                    dragFrame.current = null;
-                    setDragging(true);
-                  });
-                }}
-                onDragEnd={() => {
-                  endDragFade();
-                  setDragging(false);
-                }}
+                onDragStart={() => startDrag()}
+                onDragEnd={() => finishDrag()}
               />
             ))}
           </ul>
