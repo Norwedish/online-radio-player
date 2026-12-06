@@ -2,12 +2,17 @@
  * Read-only plan/media access for the worker (ADR 0005: only radio-api writes).
  */
 import { randomUUID } from "node:crypto";
-import { hourStartMs } from "@radio/core";
+import { hourStartMs, SeparationTracker } from "@radio/core";
 import { createRepositories, openDatabase, type MediaRow, type Repositories } from "@radio/db";
 import {
+  CHRISTMAS_PLAYLIST,
   EMERGENCY_PLAYLIST,
   GENERAL_PLAYLIST,
+  GENERATOR_SETTINGS_DEFAULTS,
   JINGLES_PLAYLIST,
+  SCHEDULE_KEYS,
+  generatorSettingsSchema,
+  type GeneratorSettings,
   type QueueItem,
 } from "@radio/shared";
 
@@ -15,7 +20,11 @@ export interface PlanSource {
   timezone(): string;
   /** Queue items of one hour plan (absolute plannedStart), or null if no plan exists. */
   hourItems(date: string, hour: number): { planId: number; items: QueueItem[] } | null;
-  /** Filler candidates up to `maxSeconds` long (General, then Jingles). */
+  /**
+   * Filler candidates up to `maxSeconds` long (General, then Jingles).
+   * In Christmas news mode the filler is a Christmas track that respects the
+   * configured track/artist separation window.
+   */
   filler(maxSeconds: number, exclude: Set<number>): QueueItem | null;
   /** Random music for when a plan is missing. */
   fallbackMusic(count: number, exclude: Set<number>): QueueItem[];
@@ -112,10 +121,51 @@ export class SqlitePlanSource implements PlanSource {
     return this.repos.playlists.pool([pl.id]).map((p) => p.media);
   }
 
+  private generatorSettings(): GeneratorSettings {
+    const stored = this.repos.schedule.getSetting<Partial<GeneratorSettings>>(
+      SCHEDULE_KEYS.generator,
+      {},
+    );
+    const parsed = generatorSettingsSchema.safeParse({ ...GENERATOR_SETTINGS_DEFAULTS, ...stored });
+    return parsed.success ? parsed.data : GENERATOR_SETTINGS_DEFAULTS;
+  }
+
+  /** Played tracks inside the configured separation window, or null when both windows are off. */
+  private separationAt(now: number): SeparationTracker | null {
+    const settings = this.generatorSettings();
+    if (settings.separation_track_hours === 0 && settings.separation_artist_hours === 0)
+      return null;
+    const tracker = new SeparationTracker(
+      settings.separation_track_hours,
+      settings.separation_artist_hours,
+    );
+    const windowMs =
+      Math.max(settings.separation_track_hours, settings.separation_artist_hours) * 3_600_000;
+    for (const played of this.repos.history.playedSince(new Date(now - windowMs).toISOString()))
+      tracker.add(played.media_id, played.artist, Date.parse(played.started_at));
+    return tracker;
+  }
+
   filler(maxSeconds: number, exclude: Set<number>): QueueItem | null {
-    for (const name of [GENERAL_PLAYLIST, JINGLES_PLAYLIST]) {
+    const christmasMode = this.repos.schedule.getSetting<boolean>(
+      SCHEDULE_KEYS.christmasMode,
+      false,
+    );
+    const christmasPool = christmasMode ? this.poolOf(CHRISTMAS_PLAYLIST) : [];
+    // An empty Christmas playlist keeps the station on air with the normal filler,
+    // matching the generator's fallback to the General playlist.
+    const pools = christmasPool.length
+      ? [CHRISTMAS_PLAYLIST]
+      : [GENERAL_PLAYLIST, JINGLES_PLAYLIST];
+    const now = Date.now();
+    const separation = christmasPool.length ? this.separationAt(now) : null;
+    for (const name of pools) {
       const fits = this.poolOf(name).filter(
-        (m) => !exclude.has(m.id) && (m.duration ?? 0) > 0 && (m.duration ?? 0) <= maxSeconds,
+        (m) =>
+          !exclude.has(m.id) &&
+          (m.duration ?? 0) > 0 &&
+          (m.duration ?? 0) <= maxSeconds &&
+          (!separation || separation.canPlay(m.id, m.artist, now)),
       );
       if (fits.length) {
         // Longest that fits keeps the gap smallest.
