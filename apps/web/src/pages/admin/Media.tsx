@@ -24,6 +24,7 @@ import {
   Toggle,
 } from "../../components/ui";
 import { CueWaveform } from "../../components/CueWaveform";
+import { CueTransport } from "../../components/CueTransport";
 
 type Tab = "library" | "duplicates" | "suggestions";
 const PAGE = 50;
@@ -647,6 +648,11 @@ function MediaEditor({
               }))
             }
           />
+          <CueTransport
+            audioRef={previewRef}
+            cueIn={num(form.cue_in ?? "")}
+            cueOut={num(form.cue_out ?? "")}
+          />
           <div className="grid gap-5 md:grid-cols-[160px_1fr]">
             <div className="flex flex-col gap-2">
               <img
@@ -683,10 +689,9 @@ function MediaEditor({
               ) : null}
               <audio
                 ref={previewRef}
-                controls
-                preload="none"
+                preload="metadata"
                 src={`/api/media/${m.id}/preview`}
-                className="w-full"
+                className="hidden"
                 aria-label="Preview"
               />
             </div>
