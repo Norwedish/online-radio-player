@@ -617,11 +617,16 @@ function MediaEditor({
             cueOut={num(form.cue_out ?? "")}
             fadeIn={num(form.fade_in ?? "")}
             fadeOut={num(form.fade_out ?? "")}
-            disabled={!manage || isAuto}
+            introEnd={num(form.intro_end ?? "")}
+            outroStart={num(form.outro_start ?? "")}
+            disabled={!manage}
+            cuesLocked={isAuto}
             hint={
               !manage
                 ? "Read-only: you may not manage media."
-                : "These cue points are automatic — choose “Set cue points manually” to fine-tune them on the waveform."
+                : isAuto
+                  ? "These cue points are automatic — choose “Set cue points manually” to fine-tune them on the waveform. Intro and outro markers can already be dragged."
+                  : undefined
             }
             audioRef={previewRef}
             onSeek={(t) => {
@@ -635,6 +640,10 @@ function MediaEditor({
                 cue_out: edit.cue_out !== undefined ? String(edit.cue_out) : (f.cue_out ?? ""),
                 fade_in: edit.fade_in !== undefined ? String(edit.fade_in) : (f.fade_in ?? ""),
                 fade_out: edit.fade_out !== undefined ? String(edit.fade_out) : (f.fade_out ?? ""),
+                intro_end:
+                  edit.intro_end !== undefined ? String(edit.intro_end) : (f.intro_end ?? ""),
+                outro_start:
+                  edit.outro_start !== undefined ? String(edit.outro_start) : (f.outro_start ?? ""),
               }))
             }
           />

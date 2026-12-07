@@ -1,8 +1,9 @@
 /**
  * Visual cue editor: a high-resolution waveform (per-pixel min/max envelope built from
- * the S9 peaks API, up to 16 000 points) with draggable cue-in/cue-out handles, fade
- * ramps, whole-region moves, wheel/button zoom and a playhead that follows the preview
- * player. Edits go through applyEdit so the numeric fields never see invalid values.
+ * the S9 peaks API, up to 16 000 points) with draggable cue-in/cue-out handles, intro
+ * and outro markers, fade ramps, whole-region moves, wheel/button zoom and a playhead
+ * that follows the preview player. Edits go through applyEdit so the numeric fields
+ * never see invalid values; dragged handles snap to the other markers when close.
  */
 import {
   useEffect,
@@ -24,6 +25,7 @@ import {
   effectiveCues,
   pixelPeaks,
   roundCue,
+  snapTime,
   tickStep,
   timeToX,
   xToTime,
@@ -49,6 +51,7 @@ const COLORS = {
   edge: "#ffb020",
   edgeText: "#16181c",
   fade: "#7aa7ff",
+  marker: "#5fd08a",
   playhead: "#f5f2ea",
   rulerText: "#9a9890",
   rulerTick: "rgba(230, 227, 220, 0.25)",
@@ -61,11 +64,14 @@ const CURSOR: Record<DragMode, string> = {
   "cue-out": "col-resize",
   "fade-in": "ew-resize",
   "fade-out": "ew-resize",
+  intro: "col-resize",
+  outro: "col-resize",
   move: "grab",
   scrub: "crosshair",
 };
 
-type DragMode = "cue-in" | "cue-out" | "fade-in" | "fade-out" | "move" | "scrub";
+type DragMode =
+  "cue-in" | "cue-out" | "fade-in" | "fade-out" | "intro" | "outro" | "move" | "scrub";
 
 interface Drag {
   mode: DragMode;
@@ -93,8 +99,12 @@ export function CueWaveform({
   cueOut,
   fadeIn,
   fadeOut,
-  /** False when the user may not manage media (or the cues are automatic): draw, ignore interaction. */
+  introEnd,
+  outroStart,
+  /** False when the user may not manage media: draw, ignore interaction. */
   disabled = false,
+  /** Cue and fade handles are locked (automatic cue points); intro/outro stay draggable. */
+  cuesLocked = false,
   /** Replaces the built-in instructions (e.g. why the editor is disabled). */
   hint,
   /** The preview <audio> the playhead follows and seeks target. */
@@ -109,7 +119,10 @@ export function CueWaveform({
   cueOut: number | null;
   fadeIn: number | null;
   fadeOut: number | null;
+  introEnd: number | null;
+  outroStart: number | null;
   disabled?: boolean;
+  cuesLocked?: boolean;
   hint?: string;
   audioRef: RefObject<HTMLAudioElement | null>;
   onSeek: (t: number) => void;
@@ -133,7 +146,7 @@ export function CueWaveform({
   const duration =
     wave.data && wave.data.duration > 0 ? wave.data.duration : Math.max(0, fallbackDuration);
 
-  const current = effectiveCues({ cueIn, cueOut, fadeIn, fadeOut }, duration);
+  const current = effectiveCues({ cueIn, cueOut, fadeIn, fadeOut, introEnd, outroStart }, duration);
   const v: WaveView = view
     ? (() => {
         const span = Math.min(view.end - view.start, duration);
@@ -197,17 +210,27 @@ export function CueWaveform({
   const hitTest = (x: number): DragMode | null => {
     const xi = timeToX(current.cueIn, v, width);
     const xo = timeToX(current.cueOut, v, width);
-    if (Math.abs(x - xi) <= GRAB_PX) return "cue-in";
-    if (Math.abs(x - xo) <= GRAB_PX) return "cue-out";
-    if (current.fadeIn > FADE_MIN) {
-      if (Math.abs(x - timeToX(current.cueIn + current.fadeIn, v, width)) <= GRAB_PX)
-        return "fade-in";
+    if (!cuesLocked) {
+      if (Math.abs(x - xi) <= GRAB_PX) return "cue-in";
+      if (Math.abs(x - xo) <= GRAB_PX) return "cue-out";
+      if (current.fadeIn > FADE_MIN) {
+        if (Math.abs(x - timeToX(current.cueIn + current.fadeIn, v, width)) <= GRAB_PX)
+          return "fade-in";
+      }
+      if (current.fadeOut > FADE_MIN) {
+        if (Math.abs(x - timeToX(current.cueOut - current.fadeOut, v, width)) <= GRAB_PX)
+          return "fade-out";
+      }
     }
-    if (current.fadeOut > FADE_MIN) {
-      if (Math.abs(x - timeToX(current.cueOut - current.fadeOut, v, width)) <= GRAB_PX)
-        return "fade-out";
-    }
-    if (x > xi && x < xo) return "move";
+    // Intro/outro markers stay draggable even when the cue points are locked.
+    if (current.introEnd !== null && Math.abs(x - timeToX(current.introEnd, v, width)) <= GRAB_PX)
+      return "intro";
+    if (
+      current.outroStart !== null &&
+      Math.abs(x - timeToX(current.outroStart, v, width)) <= GRAB_PX
+    )
+      return "outro";
+    if (!cuesLocked && x > xi && x < xo) return "move";
     return null;
   };
 
@@ -243,19 +266,37 @@ export function CueWaveform({
       onSeek(t);
       return;
     }
+    // Single-edge drags snap to the other markers when within a few pixels.
+    const tol = Math.min((GRAB_PX / width) * (v.end - v.start), 2);
+    const snapTo = (raw: number, exclude: number | null) =>
+      roundCue(
+        snapTime(
+          raw,
+          [current.cueIn, current.cueOut, current.introEnd, current.outroStart].filter(
+            (c): c is number => c !== null && c !== exclude,
+          ),
+          tol,
+        ),
+      );
     let raw: CueEdit;
     switch (drag.mode) {
       case "cue-in":
-        raw = { cue_in: roundCue(t) };
+        raw = { cue_in: snapTo(t, current.cueIn) };
         break;
       case "cue-out":
-        raw = { cue_out: roundCue(t) };
+        raw = { cue_out: snapTo(t, current.cueOut) };
         break;
       case "fade-in":
         raw = { fade_in: roundCue(t - current.cueIn) };
         break;
       case "fade-out":
         raw = { fade_out: roundCue(current.cueOut - t) };
+        break;
+      case "intro":
+        raw = { intro_end: snapTo(t, current.introEnd) };
+        break;
+      case "outro":
+        raw = { outro_start: snapTo(t, current.outroStart) };
         break;
       case "move": {
         const len = current.cueOut - current.cueIn;
@@ -271,6 +312,8 @@ export function CueWaveform({
       cue_out: next.cueOut,
       fade_in: next.fadeIn,
       fade_out: next.fadeOut,
+      intro_end: next.introEnd ?? undefined,
+      outro_start: next.outroStart ?? undefined,
     });
   };
 
@@ -282,7 +325,7 @@ export function CueWaveform({
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLCanvasElement>) => {
-    if (disabled || duration <= 0) return;
+    if (disabled || cuesLocked || duration <= 0) return;
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     e.preventDefault();
     const step = (e.shiftKey ? 1 : 0.1) * (e.key === "ArrowRight" ? 1 : -1);
@@ -312,7 +355,7 @@ export function CueWaveform({
             : (hint ??
               (disabled
                 ? "Read-only waveform."
-                : "Drag the amber handles for cue in/out, the blue dots for fades, the region to move it. Click to place the playhead, scroll to zoom."))}
+                : "Drag the amber handles for cue in/out, the green I/O markers for intro/outro, the blue dots for fades, the region to move it. Click to place the playhead, scroll to zoom."))}
         </span>
         <div className="flex shrink-0 gap-1">
           <Button
@@ -361,7 +404,7 @@ export function CueWaveform({
           ref={canvasRef}
           style={{ width: "100%", height: TOTAL_H, display: "block", touchAction: "none" }}
           tabIndex={disabled ? -1 : 0}
-          aria-label="Waveform cue editor. Drag the handles to set cue points; arrow keys nudge the nearest cue by 0.1 seconds (Shift for 1 second)."
+          aria-label="Waveform cue editor. Drag the handles to set cue points, the green I/O markers for intro and outro, and the blue dots for fades; arrow keys nudge the nearest cue by 0.1 seconds (Shift for 1 second)."
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
@@ -472,6 +515,11 @@ export function CueWaveform({
       if (c.fadeOut > FADE_MIN) drawDot(ctx, xfo, yTop);
     }
 
+    // Intro/outro markers: dashed line + letter flag at the bottom of the wave
+    // (the cue flags and fade dots live at the top).
+    if (c.introEnd !== null) drawMarker(ctx, timeToX(c.introEnd, v, width), "I");
+    if (c.outroStart !== null) drawMarker(ctx, timeToX(c.outroStart, v, width), "O");
+
     // Cue edges + time flags.
     drawEdge(ctx, xi, cueTimeLabel(c.cueIn), "left");
     drawEdge(ctx, xo, cueTimeLabel(c.cueOut), "right");
@@ -485,13 +533,18 @@ export function CueWaveform({
       const tw = ctx.measureText(label).width;
       const cw = tw + 10;
       const cx0 = clamp(hoverX - cw / 2, 2, width - cw - 2);
+      // Lift the chip clear of an intro/outro flag when the two would collide.
+      const nearMarker =
+        (c.introEnd !== null && Math.abs(hoverX - timeToX(c.introEnd, v, width)) < 14) ||
+        (c.outroStart !== null && Math.abs(hoverX - timeToX(c.outroStart, v, width)) < 14);
+      const chipY = nearMarker ? TOTAL_H - 36 : TOTAL_H - 18;
       ctx.fillStyle = "rgba(10, 11, 13, 0.8)";
       ctx.beginPath();
-      ctx.roundRect(cx0, TOTAL_H - 18, cw, 15, 3);
+      ctx.roundRect(cx0, chipY, cw, 15, 3);
       ctx.fill();
       ctx.fillStyle = "#e6e3dc";
       ctx.textAlign = "center";
-      ctx.fillText(label, cx0 + cw / 2, TOTAL_H - 10.5);
+      ctx.fillText(label, cx0 + cw / 2, chipY + 7.5);
     }
 
     // Playhead.
@@ -515,6 +568,30 @@ export function CueWaveform({
       g.arc(x, y, 4.5, 0, Math.PI * 2);
       g.fill();
       g.stroke();
+    }
+
+    function drawMarker(g: CanvasRenderingContext2D, x: number, letter: string) {
+      if (x < -2 || x > width + 2) return;
+      g.strokeStyle = COLORS.marker;
+      g.lineWidth = 1;
+      g.setLineDash([4, 4]);
+      g.beginPath();
+      g.moveTo(x, RULER_H);
+      g.lineTo(x, RULER_H + WAVE_H);
+      g.stroke();
+      g.setLineDash([]);
+      g.font = "600 9px Barlow, sans-serif";
+      const fw = 15;
+      const fx = clamp(x - fw / 2, 1, width - fw - 1);
+      const fy = RULER_H + WAVE_H - 16;
+      g.fillStyle = COLORS.marker;
+      g.beginPath();
+      g.roundRect(fx, fy, fw, 13, 3);
+      g.fill();
+      g.fillStyle = COLORS.edgeText;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(letter, fx + fw / 2, fy + 7);
     }
 
     function drawEdge(
