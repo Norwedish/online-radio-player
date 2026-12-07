@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyEdit,
+  cueGainAt,
   cueTimeLabel,
   effectiveCues,
   pixelPeaks,
@@ -17,7 +18,17 @@ const snap = { cueIn: 10, cueOut: 50, fadeIn: 2, fadeOut: 4, introEnd: null, out
 describe("effectiveCues", () => {
   it("fills missing points the way the playout reads them", () => {
     expect(
-      effectiveCues({ cueIn: null, cueOut: null, fadeIn: null, fadeOut: null, introEnd: null, outroStart: null }, 120),
+      effectiveCues(
+        {
+          cueIn: null,
+          cueOut: null,
+          fadeIn: null,
+          fadeOut: null,
+          introEnd: null,
+          outroStart: null,
+        },
+        120,
+      ),
     ).toEqual({
       cueIn: 0,
       cueOut: 120,
@@ -30,7 +41,10 @@ describe("effectiveCues", () => {
 
   it("clamps out-of-order and out-of-range values", () => {
     expect(
-      effectiveCues({ cueIn: -5, cueOut: 999, fadeIn: 99, fadeOut: -1, introEnd: null, outroStart: null }, 120),
+      effectiveCues(
+        { cueIn: -5, cueOut: 999, fadeIn: 99, fadeOut: -1, introEnd: null, outroStart: null },
+        120,
+      ),
     ).toEqual({
       cueIn: 0,
       cueOut: 120,
@@ -41,7 +55,10 @@ describe("effectiveCues", () => {
     });
     // Fades can never exceed the selection length.
     expect(
-      effectiveCues({ cueIn: 58, cueOut: 60, fadeIn: 10, fadeOut: 10, introEnd: null, outroStart: null }, 120),
+      effectiveCues(
+        { cueIn: 58, cueOut: 60, fadeIn: 10, fadeOut: 10, introEnd: null, outroStart: null },
+        120,
+      ),
     ).toEqual({
       cueIn: 58,
       cueOut: 60,
@@ -65,7 +82,17 @@ describe("effectiveCues", () => {
 
   it("ignores NaN from half-typed input", () => {
     expect(
-      effectiveCues({ cueIn: Number.NaN, cueOut: null, fadeIn: null, fadeOut: 3, introEnd: null, outroStart: null }, 120),
+      effectiveCues(
+        {
+          cueIn: Number.NaN,
+          cueOut: null,
+          fadeIn: null,
+          fadeOut: 3,
+          introEnd: null,
+          outroStart: null,
+        },
+        120,
+      ),
     ).toEqual({ cueIn: 0, cueOut: 120, fadeIn: 0, fadeOut: 3, introEnd: null, outroStart: null });
   });
 });
@@ -78,13 +105,26 @@ describe("intro and outro markers", () => {
   it("clamp into the selection", () => {
     // An intro before cue in / an outro after cue out are pulled inside.
     expect(
-      effectiveCues({ cueIn: 10, cueOut: 50, fadeIn: 0, fadeOut: 0, introEnd: 5, outroStart: 90 }, 120),
+      effectiveCues(
+        { cueIn: 10, cueOut: 50, fadeIn: 0, fadeOut: 0, introEnd: 5, outroStart: 90 },
+        120,
+      ),
     ).toMatchObject({ introEnd: 10, outroStart: 50 });
   });
 
   it("treat NaN (half-typed input) as unmarked", () => {
     expect(
-      effectiveCues({ cueIn: 10, cueOut: 50, fadeIn: 0, fadeOut: 0, introEnd: Number.NaN, outroStart: Number.NaN }, 120),
+      effectiveCues(
+        {
+          cueIn: 10,
+          cueOut: 50,
+          fadeIn: 0,
+          fadeOut: 0,
+          introEnd: Number.NaN,
+          outroStart: Number.NaN,
+        },
+        120,
+      ),
     ).toMatchObject({ introEnd: null, outroStart: null });
   });
 
@@ -127,6 +167,58 @@ describe("snapTime", () => {
 
   it("leaves the time alone when nothing is close", () => {
     expect(snapTime(15, [10, 20], 0.5)).toBe(15);
+  });
+});
+
+describe("cueGainAt", () => {
+  // Selection 10–50 with a 2 s fade in and a 4 s fade out.
+  const g = (t: number, fi = 2, fo = 4) => cueGainAt(t, 10, 50, fi, fo);
+
+  it("is silent before cue in and after cue out", () => {
+    expect(g(5)).toBe(0);
+    expect(g(9.999)).toBe(0);
+    expect(g(50)).toBe(0);
+    expect(g(60)).toBe(0);
+  });
+
+  it("ramps linearly up over the fade in", () => {
+    expect(g(10)).toBe(0);
+    expect(g(11)).toBeCloseTo(0.5);
+    expect(g(12)).toBe(1);
+  });
+
+  it("ramps linearly down over the fade out", () => {
+    expect(g(46)).toBe(1);
+    expect(g(48)).toBeCloseTo(0.5);
+    expect(g(49)).toBeCloseTo(0.25);
+  });
+
+  it("is full volume between the fades", () => {
+    expect(g(12)).toBe(1);
+    expect(g(30)).toBe(1);
+    expect(g(46)).toBe(1);
+  });
+
+  it("has no ramp when the fades are zero", () => {
+    expect(g(10, 0, 0)).toBe(1); // no fade in: full from the cue in point
+    expect(g(10.001, 0, 0)).toBe(1);
+    expect(g(49.999, 0, 0)).toBe(1);
+    expect(g(50, 0, 0)).toBe(0);
+  });
+
+  it("prefers the fade in where the ramps would overlap", () => {
+    // A 40 s fade in over a 40 s selection: the fade in wins until it ends.
+    expect(cueGainAt(30, 10, 50, 40, 40)).toBeCloseTo(0.5);
+  });
+
+  it("handles a degenerate selection", () => {
+    expect(cueGainAt(20, 20, 20, 2, 2)).toBe(0);
+    expect(cueGainAt(10, 20, 5, 2, 2)).toBe(0); // empty selection: silent
+  });
+
+  it("treats NaN (half-typed input) as full volume inside the selection", () => {
+    expect(cueGainAt(30, 10, 50, Number.NaN, Number.NaN)).toBe(1);
+    expect(cueGainAt(30, Number.NaN, Number.NaN, 2, 2)).toBe(1);
   });
 });
 

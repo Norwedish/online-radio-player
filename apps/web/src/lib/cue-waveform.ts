@@ -131,6 +131,34 @@ export function snapTime(t: number, candidates: number[], tol: number): number {
   return best;
 }
 
+/**
+ * The playback gain (0–1) for the audible fade envelope at file time `t`: silent
+ * outside the selection, a linear ramp up over `fadeIn` from the cue in point and
+ * a linear ramp down to silence over `fadeOut` ending at the cue out point. Where
+ * the two ramps would overlap the fade in wins. NaN (half-typed input) reads as
+ * full volume; an empty selection is silent throughout.
+ */
+export function cueGainAt(
+  t: number,
+  cueIn: number,
+  cueOut: number,
+  fadeIn: number,
+  fadeOut: number,
+): number {
+  const fi = Number.isFinite(fadeIn) ? Math.max(0, fadeIn) : 0;
+  const fo = Number.isFinite(fadeOut) ? Math.max(0, fadeOut) : 0;
+  // NaN cue bounds (half-typed input) read as an unbounded selection.
+  const lo = Number.isFinite(cueIn) ? cueIn : -Infinity;
+  const hi = Number.isFinite(cueOut) ? cueOut : Infinity;
+  if (hi <= lo) return 0;
+  if (t < lo || t >= hi) return 0;
+  const up = t - lo;
+  if (fi > 0 && up < fi) return up / fi;
+  const down = hi - t;
+  if (fo > 0 && down < fo) return down / fo;
+  return 1;
+}
+
 /** Visible time window in seconds. */
 export interface WaveView {
   start: number;

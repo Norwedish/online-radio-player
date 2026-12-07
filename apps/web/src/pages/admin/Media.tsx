@@ -652,6 +652,8 @@ function MediaEditor({
             audioRef={previewRef}
             cueIn={num(form.cue_in ?? "")}
             cueOut={num(form.cue_out ?? "")}
+            fadeIn={num(form.fade_in ?? "")}
+            fadeOut={num(form.fade_out ?? "")}
           />
           <div className="grid gap-5 md:grid-cols-[160px_1fr]">
             <div className="flex flex-col gap-2">

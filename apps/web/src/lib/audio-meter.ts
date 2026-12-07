@@ -13,6 +13,7 @@
  *   the meter shows the signal level, also with the sound turned down.
  */
 import { useEffect, useState } from "react";
+import { cueGainAt } from "./cue-waveform";
 import type { StereoLevels } from "./types";
 
 export const SILENT: StereoLevels = [
@@ -54,6 +55,8 @@ const toDb = (v: number) => (v > 0 ? Math.max(-120, 20 * Math.log10(v)) : -120);
 
 export class ElementMeter {
   private readonly ctx: SinkContext;
+  /** Audible fade envelope for the cue editor, before the measuring point. */
+  private readonly fade: GainNode;
   /** Listening volume, after the measuring point: the meter shows the signal, not the volume. */
   private readonly out: GainNode;
   /** Null when the measuring part could not be built (the sound still plays). */
@@ -66,14 +69,17 @@ export class ElementMeter {
     // First and on its own: from here on the element only sounds through this path,
     // so nothing that could fail may come before it. The element's own volume moves
     // here (it would otherwise also scale what the meter sees).
+    this.fade = this.ctx.createGain();
+    this.fade.gain.value = 1;
     this.out = this.ctx.createGain();
     this.out.gain.value = el.muted ? 0 : el.volume;
     el.volume = 1;
     el.muted = false;
-    source.connect(this.out).connect(this.ctx.destination);
+    source.connect(this.fade).connect(this.out).connect(this.ctx.destination);
     try {
       // Up-mix to stereo first (a mono file then shows on both sides, L = R). The splitter
       // itself only takes "discrete", so the up-mix happens in a gain node in front of it.
+      // The tap sits after the fade node, so the meter shows what is actually audible.
       const stereo = this.ctx.createGain();
       stereo.channelCount = 2;
       stereo.channelCountMode = "explicit";
@@ -85,7 +91,7 @@ export class ElementMeter {
         return a;
       };
       const analysers: [AnalyserNode, AnalyserNode] = [make(), make()];
-      source.connect(stereo).connect(split);
+      this.fade.connect(stereo).connect(split);
       split.connect(analysers[0], 0);
       split.connect(analysers[1], 1);
       this.analysers = analysers;
@@ -97,6 +103,21 @@ export class ElementMeter {
   /** Listening volume (0–1) and mute; use this instead of the element's volume/muted. */
   setVolume(volume: number, muted = false): void {
     this.out.gain.value = muted ? 0 : volume;
+  }
+
+  /**
+   * Moves the audible fade envelope to the gain the cue points imply at file time
+   * `t` (see cueGainAt). Called on every animation frame while playing, so drags
+   * during playback are heard within a few milliseconds; the short time constant
+   * smooths the steps between frames.
+   */
+  setEnvelope(t: number, cueIn: number, cueOut: number, fadeIn: number, fadeOut: number): void {
+    const target = cueGainAt(t, cueIn, cueOut, fadeIn, fadeOut);
+    const now = this.ctx.currentTime;
+    const g = this.fade.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(g.value, now);
+    g.setTargetAtTime(target, now, 0.03);
   }
 
   /** Call from a click (play): the context needs a user gesture to start. */
