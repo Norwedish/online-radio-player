@@ -151,6 +151,35 @@ test("media: search and edit tags", async ({ page }) => {
   await expect(page.locator("tbody tr")).toHaveCount(1);
 });
 
+test("media: cue transport marks points and respects the cue points", async ({ page }) => {
+  await login(page, "operator");
+  await page.goto("/admin/media");
+  await page.getByLabel("Search media").fill("Signal");
+  await page.locator("tbody tr").first().click();
+  // The track starts with automatic cue points: the transport is there, the
+  // waveform editor is locked until the points are pinned as manual.
+  await expect(page.getByRole("button", { name: "Set cue points manually" })).toBeVisible();
+  const waveform = page.getByLabel(/Waveform cue editor/);
+  await expect(waveform).toBeVisible();
+  await page.getByRole("button", { name: "Set cue points manually" }).click();
+  await expect(page.getByText("Manual cue points", { exact: true })).toBeVisible();
+  // Play: the transport shows the pause icon and the time runs.
+  await page.getByRole("button", { name: "Play preview" }).click();
+  await expect(page.getByRole("button", { name: "Pause preview" })).toBeVisible();
+  const clock = page.locator("span.tnum", { hasText: "/" }).first();
+  await expect(clock).not.toHaveText(/0:00 \//, { timeout: 10_000 });
+  // Mark the intro end from the playhead (crosshair on the field).
+  await page.getByRole("button", { name: "Set Intro end (s) from preview position" }).click();
+  await expect(page.getByRole("textbox", { name: "Intro end (s)" })).not.toHaveValue("");
+  // Respect cue on: stop rewinds to the cue in point and the playhead stays put.
+  await page.getByRole("switch", { name: "Respect cue" }).click();
+  await page.getByRole("button", { name: "Stop and rewind to cue in" }).click();
+  await expect(page.getByRole("button", { name: "Play preview" })).toBeVisible();
+  const paused = await clock.textContent();
+  await page.waitForTimeout(400);
+  await expect(clock).toHaveText(paused ?? "");
+});
+
 test("listener request → moderation → approved", async ({ page, browser }) => {
   const listener = await browser.newPage();
   await listener.goto("/listen");
