@@ -5,48 +5,128 @@ import {
   effectiveCues,
   pixelPeaks,
   roundCue,
+  snapTime,
   tickStep,
   timeToX,
   xToTime,
   zoomView,
 } from "./cue-waveform";
 
-const snap = { cueIn: 10, cueOut: 50, fadeIn: 2, fadeOut: 4 };
+const snap = { cueIn: 10, cueOut: 50, fadeIn: 2, fadeOut: 4, introEnd: null, outroStart: null };
 
 describe("effectiveCues", () => {
   it("fills missing points the way the playout reads them", () => {
-    expect(effectiveCues({ cueIn: null, cueOut: null, fadeIn: null, fadeOut: null }, 120)).toEqual({
+    expect(
+      effectiveCues({ cueIn: null, cueOut: null, fadeIn: null, fadeOut: null, introEnd: null, outroStart: null }, 120),
+    ).toEqual({
       cueIn: 0,
       cueOut: 120,
       fadeIn: 0,
       fadeOut: 0,
+      introEnd: null,
+      outroStart: null,
     });
   });
 
   it("clamps out-of-order and out-of-range values", () => {
-    expect(effectiveCues({ cueIn: -5, cueOut: 999, fadeIn: 99, fadeOut: -1 }, 120)).toEqual({
+    expect(
+      effectiveCues({ cueIn: -5, cueOut: 999, fadeIn: 99, fadeOut: -1, introEnd: null, outroStart: null }, 120),
+    ).toEqual({
       cueIn: 0,
       cueOut: 120,
       fadeIn: 30,
       fadeOut: 0,
+      introEnd: null,
+      outroStart: null,
     });
     // Fades can never exceed the selection length.
-    expect(effectiveCues({ cueIn: 58, cueOut: 60, fadeIn: 10, fadeOut: 10 }, 120)).toEqual({
+    expect(
+      effectiveCues({ cueIn: 58, cueOut: 60, fadeIn: 10, fadeOut: 10, introEnd: null, outroStart: null }, 120),
+    ).toEqual({
       cueIn: 58,
       cueOut: 60,
       fadeIn: 2,
       fadeOut: 2,
+      introEnd: null,
+      outroStart: null,
     });
   });
 
   it("handles a zero or invalid duration", () => {
-    expect(effectiveCues(snap, 0)).toEqual({ cueIn: 0, cueOut: 0, fadeIn: 0, fadeOut: 0 });
+    expect(effectiveCues(snap, 0)).toEqual({
+      cueIn: 0,
+      cueOut: 0,
+      fadeIn: 0,
+      fadeOut: 0,
+      introEnd: null,
+      outroStart: null,
+    });
   });
 
   it("ignores NaN from half-typed input", () => {
     expect(
-      effectiveCues({ cueIn: Number.NaN, cueOut: null, fadeIn: null, fadeOut: 3 }, 120),
-    ).toEqual({ cueIn: 0, cueOut: 120, fadeIn: 0, fadeOut: 3 });
+      effectiveCues({ cueIn: Number.NaN, cueOut: null, fadeIn: null, fadeOut: 3, introEnd: null, outroStart: null }, 120),
+    ).toEqual({ cueIn: 0, cueOut: 120, fadeIn: 0, fadeOut: 3, introEnd: null, outroStart: null });
+  });
+});
+
+describe("intro and outro markers", () => {
+  it("stay null when not marked", () => {
+    expect(effectiveCues(snap, 120)).toMatchObject({ introEnd: null, outroStart: null });
+  });
+
+  it("clamp into the selection", () => {
+    // An intro before cue in / an outro after cue out are pulled inside.
+    expect(
+      effectiveCues({ cueIn: 10, cueOut: 50, fadeIn: 0, fadeOut: 0, introEnd: 5, outroStart: 90 }, 120),
+    ).toMatchObject({ introEnd: 10, outroStart: 50 });
+  });
+
+  it("treat NaN (half-typed input) as unmarked", () => {
+    expect(
+      effectiveCues({ cueIn: 10, cueOut: 50, fadeIn: 0, fadeOut: 0, introEnd: Number.NaN, outroStart: Number.NaN }, 120),
+    ).toMatchObject({ introEnd: null, outroStart: null });
+  });
+
+  it("dragging a marker clamps it inside the selection", () => {
+    expect(applyEdit(snap, { intro_end: 5 }, 120)).toMatchObject({ introEnd: 10 });
+    expect(applyEdit(snap, { outro_start: 99 }, 120)).toMatchObject({ outroStart: 50 });
+  });
+
+  it("moving a cue edge past a marker drags the marker along", () => {
+    const marked = { ...snap, introEnd: 15, outroStart: 45 };
+    // Cue in pushed past intro end: the marker sticks to the new edge.
+    expect(applyEdit(marked, { cue_in: 20 }, 120)).toMatchObject({ cueIn: 20, introEnd: 20 });
+  });
+
+  it("a region move carries the markers with it, relative to the region", () => {
+    const marked = { ...snap, introEnd: 15, outroStart: 45 };
+    // Region 10–50 (length 40) moves to 30–70: the markers shift by +20.
+    expect(applyEdit(marked, { cue_in: 30, cue_out: 70 }, 120)).toMatchObject({
+      cueIn: 30,
+      cueOut: 70,
+      introEnd: 35,
+      outroStart: 65,
+    });
+    // A marker that would fall outside the new region clamps to its edge.
+    const far = { ...snap, introEnd: 45, outroStart: 48 };
+    expect(applyEdit(far, { cue_in: 20, cue_out: 25 }, 120)).toMatchObject({
+      cueIn: 20,
+      cueOut: 25,
+      introEnd: 25,
+      outroStart: 25,
+    });
+  });
+});
+
+describe("snapTime", () => {
+  it("snaps to the nearest candidate inside the tolerance", () => {
+    expect(snapTime(10.2, [10, 20], 0.5)).toBe(10);
+    expect(snapTime(19.6, [10, 20], 0.5)).toBe(20);
+  });
+
+  it("leaves the time alone when nothing is close", () => {
+    expect(snapTime(15, [10, 20], 0.5)).toBe(15);
   });
 });
 

@@ -8,6 +8,10 @@ export interface CueSnapshot {
   cueOut: number | null;
   fadeIn: number | null;
   fadeOut: number | null;
+  /** File time where the intro ends; null = not marked. */
+  introEnd: number | null;
+  /** File time where the outro starts; null = not marked. */
+  outroStart: number | null;
 }
 
 /** Edit payload from a drag; keys match the media PATCH body. */
@@ -16,6 +20,8 @@ export interface CueEdit {
   cue_out?: number;
   fade_in?: number;
   fade_out?: number;
+  intro_end?: number;
+  outro_start?: number;
 }
 
 /** Cue points with nulls filled in and the order enforced — safe to render and save. */
@@ -24,6 +30,10 @@ export interface ResolvedCues {
   cueOut: number;
   fadeIn: number;
   fadeOut: number;
+  /** Null when the intro is not marked; otherwise inside the selection. */
+  introEnd: number | null;
+  /** Null when the outro is not marked; otherwise inside the selection. */
+  outroStart: number | null;
 }
 
 /** API limit for fades (mediaPatch: 0–30 s). */
@@ -49,7 +59,8 @@ function or(n: number | null, d: number): number {
 /**
  * Fill in missing cue points and enforce a sane order: 0 ≤ cueIn ≤ cueOut ≤ duration
  * and 0 ≤ fades ≤ selection length (and ≤ FADE_MAX). A missing cueIn starts at 0 and a
- * missing cueOut ends at the track end — the meaning the playout gives them.
+ * missing cueOut ends at the track end — the meaning the playout gives them. Intro/outro
+ * markers stay null when unmarked, otherwise they are clamped inside the selection.
  */
 export function effectiveCues(v: CueSnapshot, duration: number): ResolvedCues {
   const dur = Number.isFinite(duration) && duration > 0 ? duration : 0;
@@ -58,32 +69,66 @@ export function effectiveCues(v: CueSnapshot, duration: number): ResolvedCues {
   const len = cueOut - cueIn;
   const fadeIn = clamp(or(v.fadeIn, 0), 0, Math.min(FADE_MAX, len));
   const fadeOut = clamp(or(v.fadeOut, 0), 0, Math.min(FADE_MAX, len));
-  return { cueIn, cueOut, fadeIn, fadeOut };
+  const mark = (n: number | null): number | null =>
+    n !== null && Number.isFinite(n) ? clamp(n, cueIn, cueOut) : null;
+  return {
+    cueIn,
+    cueOut,
+    fadeIn,
+    fadeOut,
+    introEnd: mark(v.introEnd),
+    outroStart: mark(v.outroStart),
+  };
 }
 
 /**
  * Apply a drag edit to the current snapshot. A cue_in + cue_out pair moves the whole
- * region (length preserved); single keys move one edge. Everything is clamped, so the
- * result is always renderable and valid to save.
+ * region (length preserved, markers carried along relative to it); single keys move one
+ * edge. Everything is clamped, so the result is always renderable and valid to save.
  */
 export function applyEdit(v: CueSnapshot, edit: CueEdit, duration: number): ResolvedCues {
   const cur = effectiveCues(v, duration);
   const dur = Number.isFinite(duration) && duration > 0 ? duration : 0;
-  let { cueIn, cueOut, fadeIn, fadeOut } = cur;
+  let { cueIn, cueOut, fadeIn, fadeOut, introEnd, outroStart } = cur;
   if (edit.cue_in !== undefined && edit.cue_out !== undefined) {
-    // Region move: keep the length, clamp inside the track.
+    // Region move: keep the length and the markers' relative position, clamp inside.
     const len = clamp(edit.cue_out - edit.cue_in, 0, dur);
     const start = clamp(edit.cue_in, 0, Math.max(0, dur - len));
+    const shift = start - cueIn;
     cueIn = start;
     cueOut = start + len;
+    if (introEnd !== null) introEnd = clamp(introEnd + shift, cueIn, cueOut);
+    if (outroStart !== null) outroStart = clamp(outroStart + shift, cueIn, cueOut);
   } else {
     if (edit.cue_in !== undefined) cueIn = clamp(edit.cue_in, 0, cueOut);
     if (edit.cue_out !== undefined) cueOut = clamp(edit.cue_out, cueIn, dur);
+    if (introEnd !== null) introEnd = clamp(introEnd, cueIn, cueOut);
+    if (outroStart !== null) outroStart = clamp(outroStart, cueIn, cueOut);
   }
   const len = cueOut - cueIn;
   if (edit.fade_in !== undefined) fadeIn = clamp(edit.fade_in, 0, Math.min(FADE_MAX, len));
   if (edit.fade_out !== undefined) fadeOut = clamp(edit.fade_out, 0, Math.min(FADE_MAX, len));
-  return { cueIn, cueOut, fadeIn, fadeOut };
+  if (edit.intro_end !== undefined) introEnd = clamp(edit.intro_end, cueIn, cueOut);
+  if (edit.outro_start !== undefined) outroStart = clamp(edit.outro_start, cueIn, cueOut);
+  return { cueIn, cueOut, fadeIn, fadeOut, introEnd, outroStart };
+}
+
+/**
+ * Snap `t` to the nearest candidate within `tol` seconds — keeps a dragged handle from
+ * landing near (but not on) a marker. Returns `t` unchanged when nothing is close.
+ */
+export function snapTime(t: number, candidates: number[], tol: number): number {
+  let best = t;
+  let bestD = tol;
+  for (const c of candidates) {
+    if (!Number.isFinite(c)) continue;
+    const d = Math.abs(c - t);
+    if (d < bestD) {
+      bestD = d;
+      best = c;
+    }
+  }
+  return best;
 }
 
 /** Visible time window in seconds. */
