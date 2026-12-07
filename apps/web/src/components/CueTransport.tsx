@@ -7,6 +7,10 @@
  * at the cue out point — the loop button repeats the selection, so fades can be
  * dialled in by ear. Off, the whole file plays freely.
  *
+ * Keyboard: K (or Space) plays/pauses, L shuttles forward and J rewinds — press
+ * the same key repeatedly to step the speed up (1×→2×→4×→8×). Browsers cannot
+ * play audio backwards, so J is a silent scrub rewind; L raises playbackRate.
+ *
  * On the first play the element's sound moves into a Web Audio graph (ElementMeter)
  * that applies the audible cue fade envelope and feeds the level meter. Browsers
  * where that is unreliable (WebKit) keep plain element playback without fades.
@@ -17,6 +21,9 @@ import { ElementMeter, isWebKitMedia, useElementMeter } from "../lib/audio-meter
 import { mmss } from "../lib/format";
 import { Button, Toggle } from "./ui";
 import { VuBar } from "./meters";
+
+/** Shuttle speeds for repeated J/L presses (editors step 1×→2×→4×→8×). */
+const SHUTTLE_SPEEDS = [1, 2, 4, 8];
 
 export function CueTransport({
   audioRef,
@@ -42,6 +49,10 @@ export function CueTransport({
   const [volume, setVolume] = useState(1);
   const [loop, setLoop] = useState(false);
   const [respectCues, setRespectCues] = useState(true);
+  // J/K/L shuttle: direction and speed step (repeated presses step up, wrap around).
+  const [shuttle, setShuttle] = useState<{ dir: -1 | 1; step: number } | null>(null);
+  const shuttleRef = useRef(shuttle);
+  shuttleRef.current = shuttle;
   // Refs so the animation loop and the key handler always see the current settings.
   const live = useRef({ cueIn, cueOut, fadeIn, fadeOut, loop, respectCues });
   live.current = { cueIn, cueOut, fadeIn, fadeOut, loop, respectCues };
@@ -108,7 +119,15 @@ export function CueTransport({
           const out = clean(co);
           if (out !== null && a.currentTime >= out) {
             if (lp) a.currentTime = clean(ci) ?? 0;
-            else a.pause();
+            else {
+              a.pause();
+              // A running shuttle ends here too, so the next press starts fresh.
+              if (shuttleRef.current) {
+                shuttleRef.current = null;
+                setShuttle(null);
+                a.playbackRate = 1;
+              }
+            }
           }
         }
         const meter = meterRef.current;
@@ -152,21 +171,93 @@ export function CueTransport({
     if (!a) return;
     a.pause();
     a.currentTime = clean(live.current.cueIn) ?? 0;
+    setShuttle(null);
   };
 
-  // Space toggles playback while the editor is open — unless focus sits on a
-  // control that uses space itself (buttons, fields, the waveform canvas is fine).
+  /**
+   * J/L shuttle, editor style: the first press plays at 1×, every further press
+   * of the same direction steps the speed up (1→2→4→8) and wraps around. K stops.
+   * Audio cannot play backwards, so the reverse direction scrubs the playhead
+   * back silently instead (the waveform playhead still follows along).
+   */
+  const pressShuttle = (dir: -1 | 1) => {
+    const a = audioRef.current;
+    if (!a) return;
+    const cur = shuttleRef.current;
+    const step = cur && cur.dir === dir ? (cur.step + 1) % SHUTTLE_SPEEDS.length : 0;
+    const speed = SHUTTLE_SPEEDS[step]!;
+    setShuttle({ dir, step });
+    if (dir === 1) {
+      a.playbackRate = speed;
+      ensureMeter(a)?.resume();
+      void a.play();
+    } else {
+      // Reverse: pause and let the rewind loop below drive the position.
+      a.pause();
+      a.playbackRate = 1;
+    }
+  };
+
+  // Rewind loop for the reverse shuttle: steps the position back `speed`×
+  // real-time; stops at the start of the file.
+  useEffect(() => {
+    if (!shuttle || shuttle.dir !== -1) return;
+    const a = audioRef.current;
+    if (!a) return;
+    let raf = 0;
+    let last = performance.now();
+    const tick = (now: number) => {
+      const dt = Math.min(0.1, (now - last) / 1000);
+      last = now;
+      const speed = SHUTTLE_SPEEDS[shuttle.step]!;
+      const next = a.currentTime - speed * dt;
+      if (next <= 0) {
+        a.currentTime = 0;
+        setShuttle(null);
+        return;
+      }
+      a.currentTime = next;
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [shuttle, audioRef]);
+
+  /** K: stop the shuttle (and playback); a bare press also pauses playback. */
+  const pressStopKey = () => {
+    const a = audioRef.current;
+    if (!a) return;
+    if (shuttleRef.current) {
+      setShuttle(null);
+      a.playbackRate = 1;
+    }
+    a.pause();
+  };
+
+  // Space/K/L/J while the editor is open. Typing contexts keep their keys; the
+  // transport keys otherwise work everywhere (waveform canvas, buttons), because
+  // only Space would double as "activate the focused button".
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.code !== "Space" || e.repeat) return;
+      if (e.repeat) return;
       const t = e.target as HTMLElement | null;
-      if (
-        t &&
-        (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT", "BUTTON"].includes(t.tagName))
-      )
+      if (t && (t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName))) return;
+      if (e.code === "Space") {
+        if (t && t.tagName === "BUTTON") return;
+        e.preventDefault();
+        togglePlay();
         return;
-      e.preventDefault();
-      togglePlay();
+      }
+      if (e.code === "KeyK") {
+        e.preventDefault();
+        pressStopKey();
+      } else if (e.code === "KeyJ") {
+        e.preventDefault();
+        pressShuttle(-1);
+      } else if (e.code === "KeyL") {
+        e.preventDefault();
+        pressShuttle(1);
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -213,6 +304,15 @@ export function CueTransport({
         <span className="min-w-24 font-display text-sm tnum text-muted">
           {mmss(time)} / {mmss(duration)}
         </span>
+        {shuttle ? (
+          <span
+            className="rounded border border-line px-1.5 py-0.5 font-display text-xs tnum text-tally"
+            title={shuttle.dir === 1 ? "Shuttle forward (L)" : "Rewind (J)"}
+          >
+            {shuttle.dir === 1 ? "▶".repeat(shuttle.step + 1) : "◀".repeat(shuttle.step + 1)}{" "}
+            {SHUTTLE_SPEEDS[shuttle.step]}×
+          </span>
+        ) : null}
       </div>
       <div className="ml-auto flex flex-wrap items-center gap-3">
         <Toggle

@@ -23,6 +23,7 @@ import {
   clamp,
   cueTimeLabel,
   effectiveCues,
+  MIN_VIEW_SPAN,
   pixelPeaks,
   roundCue,
   snapTime,
@@ -42,6 +43,8 @@ const TOTAL_H = RULER_H + WAVE_H;
 const GRAB_PX = 9;
 /** Fades at or below this are treated as "none": no ramp, no handle. */
 const FADE_MIN = 0.05;
+/** Height of the overview pan bar under the waveform. */
+const BAR_H = 14;
 
 const COLORS = {
   bg: "#191c22",
@@ -130,6 +133,10 @@ export function CueWaveform({
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const barCanvasRef = useRef<HTMLCanvasElement>(null);
+  // Drag state for the pan bar: pointer offset (seconds) from the view start.
+  const barDragRef = useRef<{ offset: number } | null>(null);
   const [width, setWidth] = useState(0);
   const [view, setView] = useState<WaveView | null>(null);
   const [hoverX, setHoverX] = useState<number | null>(null);
@@ -174,6 +181,46 @@ export function CueWaveform({
     vRef.current = v;
     needsDraw.current = true;
   });
+
+  // Overview pan bar: mini waveform of the whole track plus a window for the
+  // visible part. Repainted when the view, size or peaks change.
+  useEffect(() => {
+    const canvas = barCanvasRef.current;
+    if (!canvas || width <= 0 || duration <= 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    const bw = Math.round(width * dpr);
+    const bh = Math.round(BAR_H * dpr);
+    if (canvas.width !== bw || canvas.height !== bh) {
+      canvas.width = bw;
+      canvas.height = bh;
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = COLORS.bg;
+    ctx.fillRect(0, 0, width, BAR_H);
+    if (peaks && pointCount > 0) {
+      const px = pixelPeaks(peaks, pointCount, duration, { start: 0, end: duration }, width);
+      const mid = BAR_H / 2;
+      ctx.fillStyle = "#3c414c";
+      for (let x = 0; x < width; x++) {
+        const min = px[x * 2]!;
+        const max = px[x * 2 + 1]!;
+        const y0 = mid - (max / 127) * (BAR_H / 2 - 1);
+        const y1 = mid - (min / 127) * (BAR_H / 2 - 1);
+        ctx.fillRect(x, y0, 1, Math.max(1, y1 - y0));
+      }
+    }
+    // Dim everything outside the visible window and frame the window itself.
+    const x0 = (v.start / duration) * width;
+    const x1 = (v.end / duration) * width;
+    ctx.fillStyle = "rgba(10, 11, 13, 0.6)";
+    ctx.fillRect(0, 0, x0, BAR_H);
+    ctx.fillRect(x1, 0, width - x1, BAR_H);
+    ctx.strokeStyle = COLORS.edge;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x0 + 0.5, 0.5, Math.max(2, x1 - x0 - 1), BAR_H - 1);
+  }, [peaks, pointCount, duration, width, v.start, v.end]);
 
   // Paint loop: repaint when something changed, or every frame while the playhead moves.
   useEffect(() => {
@@ -324,6 +371,48 @@ export function CueWaveform({
     }
   };
 
+  // Pan-bar interactions: drag the window to move the view, click elsewhere to
+  // centre the view on that spot.
+  const barTimeAt = (clientX: number): number => {
+    const el = barRef.current;
+    if (!el || duration <= 0) return 0;
+    const rect = el.getBoundingClientRect();
+    return clamp(((clientX - rect.left) / rect.width) * duration, 0, duration);
+  };
+
+  const onBarDown = (e: PointerEvent<HTMLDivElement>) => {
+    if (duration <= 0) return;
+    const span = v.end - v.start;
+    const t = barTimeAt(e.clientX);
+    let start: number;
+    if (t >= v.start && t <= v.end) {
+      // Grabbed inside the window: keep the grab point under the pointer.
+      start = v.start;
+      barDragRef.current = { offset: t - v.start };
+    } else {
+      // Jump: centre the window on the clicked point, then keep dragging it.
+      start = clamp(t - span / 2, 0, Math.max(0, duration - span));
+      barDragRef.current = { offset: span / 2 };
+    }
+    setView({ start, end: start + span });
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const onBarMove = (e: PointerEvent<HTMLDivElement>) => {
+    const drag = barDragRef.current;
+    if (!drag || duration <= 0) return;
+    const span = v.end - v.start;
+    const start = clamp(barTimeAt(e.clientX) - drag.offset, 0, Math.max(0, duration - span));
+    setView({ start, end: start + span });
+  };
+
+  const onBarUp = (e: PointerEvent<HTMLDivElement>) => {
+    if (barDragRef.current) {
+      barDragRef.current = null;
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
   const onKeyDown = (e: KeyboardEvent<HTMLCanvasElement>) => {
     if (disabled || cuesLocked || duration <= 0) return;
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
@@ -344,7 +433,7 @@ export function CueWaveform({
   };
 
   const zoomedIn = view !== null;
-  const atMinZoom = view !== null && v.end - v.start <= 0.5 + 1e-9;
+  const atMinZoom = view !== null && v.end - v.start <= MIN_VIEW_SPAN + 1e-9;
 
   return (
     <div className="flex flex-col gap-1.5">
@@ -355,7 +444,7 @@ export function CueWaveform({
             : (hint ??
               (disabled
                 ? "Read-only waveform."
-                : "Drag the amber handles for cue in/out, the green I/O markers for intro/outro, the blue dots for fades, the region to move it. Click to place the playhead, scroll to zoom."))}
+                : "Drag the amber handles for cue in/out, the green I/O markers for intro/outro, the blue dots for fades, the region to move it. Click to place the playhead, scroll to zoom, drag the overview bar below to pan."))}
         </span>
         <div className="flex shrink-0 gap-1">
           <Button
@@ -426,6 +515,23 @@ export function CueWaveform({
           </div>
         ) : null}
       </div>
+      {view !== null && duration > 0 ? (
+        <div
+          ref={barRef}
+          className="relative touch-none rounded border border-line bg-desk"
+          style={{ height: BAR_H, cursor: "pointer" }}
+          onPointerDown={onBarDown}
+          onPointerMove={onBarMove}
+          onPointerUp={onBarUp}
+          onPointerCancel={onBarUp}
+        >
+          <canvas
+            ref={barCanvasRef}
+            aria-label="Waveform overview: drag the amber window to pan the zoomed view"
+            style={{ width: "100%", height: BAR_H, display: "block" }}
+          />
+        </div>
+      ) : null}
     </div>
   );
 
