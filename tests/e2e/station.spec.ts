@@ -21,9 +21,15 @@ async function login(page: Page, username: string): Promise<void> {
   const cached = sessionCache.get(username);
   if (cached) {
     await page.context().addCookies(cached);
-    await page.goto("/admin");
-    // Still bounced to /login → the session was revoked; sign in for real.
-    if (!page.url().includes("/login")) return;
+    // Probe the session for real: the app renders the sign-in form without a
+    // URL change, so a URL check cannot tell. Revoked sessions (the roles
+    // test signs dj out) fall through to a real login.
+    const me = await page.request.get("/api/auth/me");
+    if (me.ok()) {
+      await page.goto("/admin");
+      return;
+    }
+    sessionCache.delete(username);
   }
   await page.goto("/login");
   await page.getByLabel("Username or email").fill(username);
