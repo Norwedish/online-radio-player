@@ -2,11 +2,15 @@
  * Public listener page (PLAN §5.8 / M11.1–M11.3): station-branded player with
  * MP3/Opus/AAC and an HLS fallback, now playing, next up, recently played and
  * the request form with live status.
+ *
+ * Visual direction (NWFM brief): near-black editorial layout, acid-lime
+ * accent, Space Grotesk display + Inter body, large artwork, subtle motion.
+ * All data, player and live-integration behaviour is unchanged.
  */
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { ArrowRight, Loader2, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import {
   isActive,
   loadStreams,
@@ -104,6 +108,10 @@ export function brandStyle(colors: Record<string, string> | undefined): CSSPrope
   } as CSSProperties;
 }
 
+/** Shared field look for the request form. */
+const field =
+  "h-11 w-full rounded-xl border border-white/10 bg-black/30 px-4 text-sm text-white placeholder:text-white/30 transition focus:border-[var(--nwfm-accent)] focus:outline-none";
+
 export default function Listen() {
   const np = useNowPlaying();
   const d = np.data;
@@ -130,89 +138,110 @@ export default function Listen() {
         : d.station.name;
   }, [d]);
 
-  const brand = brandStyle(d?.station.colors);
   const np0 = d?.nowPlaying;
   const playing = player === "playing" || player === "buffering";
   const busy = player === "connecting" || player === "reconnecting";
   // Stereo level of the stream (measured in this browser; absent on Safari/iOS).
   const levels = useElementMeter(streamMeter, player === "playing");
+  // Sent request ids, shared between the form and "Your requests" (persisted
+  // in localStorage, last five).
+  const [mine, setMine] = useState<number[]>(readRequests);
 
   return (
-    <div style={brand} className="min-h-screen bg-[var(--brand-bg)] text-legend">
-      <div className="mx-auto max-w-5xl px-5 pb-16 pt-6">
-        <header className="mb-10 flex items-center gap-3">
+    <div className="nwfm min-h-screen bg-[#101113] text-white">
+      <header className="sticky top-0 z-20 border-b border-white/5 bg-[#101113]/85 backdrop-blur">
+        <div className="mx-auto flex h-16 max-w-6xl items-center gap-3 px-5">
           {d?.station.logoUrl ? (
-            <img src={d.station.logoUrl} alt="" className="h-9 w-auto" />
+            <img src={d.station.logoUrl} alt="" className="h-8 w-auto" />
           ) : (
-            <span className="size-3 rounded-full bg-[var(--brand)]" aria-hidden />
+            <span
+              className="size-3 rounded-full bg-[var(--nwfm-accent)] shadow-[0_0_12px_rgba(216,255,54,0.8)]"
+              aria-hidden
+            />
           )}
-          <span className="font-display text-2xl font-semibold tracking-wide">
-            {d?.station.name ?? " "}
-          </span>
-          <nav className="ml-auto flex gap-5 text-sm text-muted">
-            <Link to="/listen/schedule" className="hover:text-legend">
+          <Link to="/listen" className="nwfm-display text-xl font-bold tracking-tight">
+            {d?.station.name ?? " "}
+            <span className="text-[var(--nwfm-accent)]">.</span>
+          </Link>
+          <nav className="ml-auto flex items-center gap-6 text-sm text-white/55">
+            <Link to="/listen/schedule" className="transition hover:text-[var(--nwfm-accent)]">
               Schedule
             </Link>
-            <a href="#request" className="hover:text-legend">
+            <a href="#request" className="transition hover:text-[var(--nwfm-accent)]">
               Request a song
             </a>
           </nav>
-        </header>
+        </div>
+      </header>
 
-        <main>
-          <section
-            className="grid items-center gap-8 md:grid-cols-[minmax(0,320px)_1fr]"
-            aria-label="Now playing"
-          >
-            <img
-              src={np0?.artworkUrl ?? "/api/media/0/artwork"}
-              alt=""
-              className="aspect-square w-full max-w-80 rounded-xl object-cover shadow-[0_20px_60px_-20px_rgba(0,0,0,0.7)]"
-            />
-            <div>
-              <p className="mb-2 flex items-center gap-2 text-sm text-muted">
+      <main>
+        <section
+          className="nwfm-rise mx-auto max-w-6xl px-5 pt-10 md:pt-16"
+          aria-label="Now playing"
+        >
+          <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,440px)_1fr]">
+            <div className="relative">
+              <div
+                className="absolute -inset-8 rounded-full bg-[var(--nwfm-accent)]/10 blur-3xl"
+                aria-hidden
+              />
+              <img
+                src={np0?.artworkUrl ?? "/api/media/0/artwork"}
+                alt=""
+                className="relative aspect-square w-full rounded-2xl object-cover shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)] ring-1 ring-white/10"
+              />
+            </div>
+            <div className="flex flex-col gap-6">
+              <p className="flex flex-wrap items-center gap-2">
                 {d?.live.active ? (
-                  <span className="rounded bg-[var(--brand)] px-2 py-0.5 font-display font-semibold text-black">
+                  <span className="nwfm-display inline-flex items-center gap-2 rounded-full bg-[var(--nwfm-accent)] px-3 py-1 text-xs font-bold uppercase tracking-widest text-black">
+                    <span className="nwfm-live-dot size-1.5 rounded-full bg-black" aria-hidden />
                     Live{d.live.dj ? ` with ${d.live.dj}` : ""}
                   </span>
                 ) : d?.onAir ? (
-                  "Now playing"
+                  <span className="nwfm-display rounded-full border border-white/15 px-3 py-1 text-xs font-bold uppercase tracking-widest text-white/70">
+                    Now playing
+                  </span>
                 ) : (
-                  "Off air"
+                  <span className="nwfm-display rounded-full border border-white/15 px-3 py-1 text-xs font-bold uppercase tracking-widest text-white/40">
+                    Off air
+                  </span>
                 )}
                 {np0?.isRequest ? (
-                  <span className="rounded border border-[var(--brand)] px-1.5 text-xs text-[var(--brand)]">
-                    listener request
+                  <span className="nwfm-display rounded-full border border-[var(--nwfm-accent)]/60 px-3 py-1 text-xs font-bold uppercase tracking-widest text-[var(--nwfm-accent)]">
+                    Listener request
                   </span>
                 ) : null}
               </p>
-              <h1
-                className="font-display text-5xl font-semibold leading-[1.02] md:text-6xl"
-                aria-live="polite"
-              >
-                {np0?.title ?? (np.isLoading ? " " : "Music")}
-              </h1>
-              <p className="mt-2 text-xl text-muted">{np0?.artist}</p>
+              <div>
+                <h1
+                  className="nwfm-display text-5xl font-bold leading-[0.95] tracking-tight md:text-7xl"
+                  aria-live="polite"
+                >
+                  {np0?.title ?? (np.isLoading ? " " : "Music")}
+                </h1>
+                <p className="mt-3 text-xl text-white/50 md:text-2xl">{np0?.artist}</p>
+              </div>
 
-              <div className="mt-8 flex flex-wrap items-center gap-4">
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
                 <button
                   type="button"
                   onClick={togglePlay}
                   aria-label={isActive(player) ? "Stop" : "Play live"}
-                  className="flex size-20 items-center justify-center rounded-full bg-[var(--brand)] text-black transition hover:brightness-110 focus-visible:outline-offset-4"
+                  className="flex size-16 items-center justify-center rounded-full bg-[var(--nwfm-accent)] text-black shadow-[0_12px_40px_-10px_rgba(216,255,54,0.5)] transition hover:scale-105 hover:brightness-110 active:scale-95 md:size-20"
                 >
                   {busy ? (
-                    <Loader2 className="size-8 animate-spin" />
+                    <Loader2 className="size-7 animate-spin md:size-8" />
                   ) : playing ? (
-                    <Pause className="size-9" fill="currentColor" />
+                    <Pause className="size-7 md:size-9" fill="currentColor" />
                   ) : (
-                    <Play className="ml-1 size-9" fill="currentColor" />
+                    <Play className="ml-1 size-7 md:size-9" fill="currentColor" />
                   )}
                 </button>
-                <div className="flex flex-col gap-2">
-                  <span className="flex items-center gap-3 text-sm text-muted">
+                <div className="flex flex-col gap-3">
+                  <span className="flex items-center gap-3 text-sm text-white/55">
                     {player === "playing" && streamMeter() ? (
-                      <MiniVu ch={levels} label="Stream level" className="w-20" />
+                      <MiniVu ch={levels} label="Stream level" className="w-24" />
                     ) : null}
                     {player === "error"
                       ? "The stream can't be reached right now. Try another quality or come back in a minute."
@@ -224,12 +253,12 @@ export default function Listen() {
                             ? "Playing live"
                             : `${d?.listeners ?? 0} listening`}
                   </span>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-3">
                     <button
                       type="button"
                       onClick={() => setMuted(!muted)}
                       aria-label={muted ? "Unmute" : "Mute"}
-                      className="text-muted hover:text-legend"
+                      className="text-white/55 transition hover:text-white"
                     >
                       {muted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
                     </button>
@@ -241,16 +270,16 @@ export default function Listen() {
                       value={volume}
                       onChange={(e) => setVolume(Number(e.target.value))}
                       aria-label="Volume"
-                      className="w-32 accent-[var(--brand)]"
+                      className="w-32 accent-[#d8ff36] md:w-40"
                     />
                     <select
                       value={mount}
                       onChange={(e) => setMount(e.target.value)}
                       aria-label="Stream quality"
-                      className="h-8 rounded border border-line-strong bg-transparent px-2 text-sm text-muted"
+                      className="h-9 rounded-lg border border-white/10 bg-white/5 px-2 text-sm text-white/70 focus:border-[var(--nwfm-accent)] focus:outline-none"
                     >
                       {d?.streams.mounts.map((m) => (
-                        <option key={m.mount} value={m.mount} className="bg-desk">
+                        <option key={m.mount} value={m.mount} className="bg-[#17191c]">
                           {m.codec.toUpperCase()} {m.bitrate}
                         </option>
                       ))}
@@ -259,61 +288,113 @@ export default function Listen() {
                 </div>
               </div>
             </div>
-          </section>
-
-          <div className="mt-14 grid gap-10 md:grid-cols-2">
-            <section aria-labelledby="up-next">
-              <h2 id="up-next" className="mb-3 font-display text-2xl font-semibold">
-                Coming up
-              </h2>
-              <ol className="flex flex-col gap-2">
-                {d?.next.map((n, i) => (
-                  <li key={i} className="text-lg">
-                    {n.kind === "news" ? (
-                      <span className="text-muted">News</span>
-                    ) : (
-                      <>
-                        <span>{n.title}</span> <span className="text-muted">{n.artist}</span>
-                      </>
-                    )}
-                  </li>
-                ))}
-              </ol>
-              <h2 className="mb-3 mt-10 font-display text-2xl font-semibold">Recently played</h2>
-              <ul className="flex flex-col gap-3">
-                {history.data?.items.map((h, i) => (
-                  <li key={i} className="flex items-center gap-3">
-                    <img
-                      src={h.artworkUrl ?? "/api/media/0/artwork"}
-                      alt=""
-                      className="size-11 rounded object-cover"
-                      loading="lazy"
-                    />
-                    <div className="min-w-0">
-                      <p className="truncate">{h.title}</p>
-                      <p className="truncate text-sm text-muted">{h.artist}</p>
-                    </div>
-                    <span className="ml-auto font-display text-sm tnum text-faint">
-                      {clock(Date.parse(h.startedAt), d?.station.timezone, false)}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-            <RequestForm />
           </div>
-        </main>
-        <footer className="mt-16 text-sm text-faint">
-          <Link to="/admin" className="hover:text-muted">
-            Studio sign-in
-          </Link>
-        </footer>
-      </div>
+        </section>
+
+        <div className="mx-auto mt-16 grid max-w-6xl gap-12 px-5 md:mt-24 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+          <section
+            aria-labelledby="up-next"
+            className="nwfm-rise"
+            style={{ animationDelay: "80ms" }}
+          >
+            <h2 id="up-next" className="flex items-center gap-3 text-2xl font-bold tracking-tight">
+              <span className="h-5 w-1.5 rounded-full bg-[var(--nwfm-accent)]" aria-hidden />
+              Coming up
+            </h2>
+            <ol className="mt-5 flex flex-col">
+              {d?.next.map((n, i) => (
+                <li
+                  key={i}
+                  className="-mx-3 flex items-baseline gap-4 rounded-lg border-b border-white/5 px-3 py-4 transition hover:bg-white/[0.04]"
+                >
+                  <span className="nwfm-display text-sm font-semibold tabular-nums text-white/25">
+                    {String(i + 1).padStart(2, "0")}
+                  </span>
+                  {n.kind === "news" ? (
+                    <span className="italic text-white/45">News</span>
+                  ) : (
+                    <span className="min-w-0">
+                      <span className="font-medium">{n.title}</span>{" "}
+                      <span className="text-white/40">— {n.artist}</span>
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </section>
+          <section
+            aria-labelledby="recent-played"
+            className="nwfm-rise"
+            style={{ animationDelay: "140ms" }}
+          >
+            <h2
+              id="recent-played"
+              className="flex items-center gap-3 text-2xl font-bold tracking-tight"
+            >
+              <span className="h-5 w-1.5 rounded-full bg-[var(--nwfm-accent)]" aria-hidden />
+              Recently played
+            </h2>
+            <ul className="mt-5 grid grid-cols-2 gap-3">
+              {history.data?.items.map((h, i) => (
+                <li
+                  key={i}
+                  className="flex items-center gap-3 rounded-xl bg-white/[0.04] p-2.5 ring-1 ring-white/5 transition hover:bg-white/[0.07] hover:ring-white/15"
+                >
+                  <img
+                    src={h.artworkUrl ?? "/api/media/0/artwork"}
+                    alt=""
+                    className="size-12 shrink-0 rounded-lg object-cover"
+                    loading="lazy"
+                  />
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{h.title}</p>
+                    <p className="truncate text-xs text-white/45">{h.artist}</p>
+                    <p className="text-[11px] tabular-nums text-white/30">
+                      {clock(Date.parse(h.startedAt), d?.station.timezone, false)}
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </div>
+
+        <section
+          id="request"
+          aria-labelledby="req-title"
+          className="mx-auto mt-16 max-w-6xl px-5 md:mt-24"
+        >
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)]">
+            <RequestForm mine={mine} setMine={setMine} />
+            <YourRequests mine={mine} />
+          </div>
+        </section>
+      </main>
+
+      <footer className="mt-16 border-t border-white/5 md:mt-24">
+        <div className="mx-auto flex max-w-6xl flex-col gap-5 px-5 py-10 md:flex-row md:items-center">
+          <div className="nwfm-display flex items-center gap-2 text-lg font-bold tracking-tight">
+            <span className="size-2.5 rounded-full bg-[var(--nwfm-accent)]" aria-hidden />
+            {d?.station.name}
+          </div>
+          <nav className="flex gap-6 text-sm text-white/50 md:ml-auto">
+            <Link to="/listen/schedule" className="transition hover:text-[var(--nwfm-accent)]">
+              Schedule
+            </Link>
+            <Link to="/admin" className="transition hover:text-[var(--nwfm-accent)]">
+              Studio sign-in
+            </Link>
+          </nav>
+          <p className="text-xs text-white/30">
+            © {new Date().getFullYear()} {d?.station.name}
+          </p>
+        </div>
+      </footer>
     </div>
   );
 }
 
-function RequestForm() {
+function RequestForm({ mine, setMine }: { mine: number[]; setMine: (ids: number[]) => void }) {
   const [q, setQ] = useState("");
   const [picked, setPicked] = useState<{ id: number; artist: string; title: string } | null>(null);
   const [free, setFree] = useState({ artist: "", title: "" });
@@ -323,7 +404,7 @@ function RequestForm() {
   const [website, setWebsite] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [mine, setMine] = useState<number[]>(readRequests());
+  const [sent, setSent] = useState(false);
   const results = useQuery({
     queryKey: ["req-search", q],
     queryFn: () =>
@@ -332,25 +413,11 @@ function RequestForm() {
       ),
     enabled: q.length >= 2 && !picked,
   });
-  const statuses = useQuery({
-    queryKey: ["req-status", mine],
-    queryFn: () =>
-      Promise.all(
-        mine.map((id) =>
-          get<{ request: { id: number; status: string; artist: string; title: string } }>(
-            `/api/public/requests/${id}`,
-          )
-            .then((r) => r.request)
-            .catch(() => null),
-        ),
-      ),
-    enabled: mine.length > 0,
-    refetchInterval: 30_000,
-  });
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
+    setSent(false);
     try {
       const body = picked
         ? { mediaId: picked.id }
@@ -373,38 +440,30 @@ function RequestForm() {
       setFree({ artist: "", title: "" });
       setDedication("");
       setMessage("");
+      setSent(true);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
       setBusy(false);
     }
   };
-  const STATUS: Record<string, string> = {
-    pending: "Waiting for the studio",
-    approved: "Approved, coming up",
-    played: "Played",
-    rejected: "Not this time",
-    expired: "Expired",
-  };
-  const field =
-    "h-10 w-full rounded-md border border-line-strong bg-black/20 px-3 text-legend placeholder:text-faint focus:border-[var(--brand)] focus:outline-none";
   return (
-    <section id="request" aria-labelledby="req-title">
-      <h2 id="req-title" className="mb-1 font-display text-2xl font-semibold">
+    <div className="nwfm-rise rounded-3xl bg-[#17191c] p-6 ring-1 ring-white/5 md:p-10">
+      <h2 id="req-title" className="text-3xl font-bold tracking-tight md:text-4xl">
         Request a song
       </h2>
-      <p className="mb-4 text-sm text-muted">
+      <p className="mt-2 text-sm text-white/50">
         Search our library, add a dedication if you like. The studio reviews every request.
       </p>
-      <form onSubmit={submit} className="flex flex-col gap-3">
+      <form onSubmit={submit} className="mt-6 flex flex-col gap-3">
         {picked ? (
-          <div className="flex items-center justify-between rounded-md border border-[var(--brand)] px-3 py-2">
-            <span>
+          <div className="flex items-center justify-between rounded-xl border border-[var(--nwfm-accent)]/60 bg-[var(--nwfm-accent)]/5 px-4 py-3">
+            <span className="text-sm">
               {picked.artist} – {picked.title}
             </span>
             <button
               type="button"
-              className="text-sm text-muted hover:text-legend"
+              className="text-sm text-white/50 transition hover:text-white"
               onClick={() => setPicked(null)}
             >
               Change
@@ -420,12 +479,12 @@ function RequestForm() {
               aria-label="Search the library"
             />
             {results.data?.items.length ? (
-              <ul className="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-line-strong bg-panel">
+              <ul className="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded-xl bg-[#1d2025] py-1 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.8)] ring-1 ring-white/10">
                 {results.data.items.map((r) => (
                   <li key={r.id}>
                     <button
                       type="button"
-                      className="w-full px-3 py-2 text-left text-sm hover:bg-panel-2"
+                      className="w-full px-4 py-2.5 text-left text-sm transition hover:bg-white/5"
                       onClick={() => setPicked(r)}
                     >
                       {r.artist} – {r.title}
@@ -436,7 +495,7 @@ function RequestForm() {
             ) : null}
             {q.length >= 2 && results.data?.items.length === 0 ? (
               <div className="mt-2 grid grid-cols-2 gap-2">
-                <p className="col-span-2 text-sm text-muted">
+                <p className="col-span-2 text-sm text-white/45">
                   Not in the library? Send it anyway and the studio will look for it.
                 </p>
                 <input
@@ -491,44 +550,97 @@ function RequestForm() {
           aria-hidden
         />
         {error ? (
-          <p role="alert" className="text-sm text-clip">
+          <p role="alert" className="rounded-xl bg-[#ff4d4f]/10 px-4 py-3 text-sm text-[#ff8a8b]">
             {error}
+          </p>
+        ) : null}
+        {sent ? (
+          <p
+            role="status"
+            className="rounded-xl bg-[var(--nwfm-accent)]/10 px-4 py-3 text-sm text-[var(--nwfm-accent)]"
+          >
+            Request sent — the studio will review it.
           </p>
         ) : null}
         <button
           type="submit"
           disabled={busy || (!picked && q.length < 2)}
-          className="h-11 rounded-md bg-[var(--brand)] font-semibold text-black hover:brightness-110 disabled:opacity-50"
+          className="mt-1 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-[var(--nwfm-accent)] px-6 text-sm font-bold uppercase tracking-wide text-black transition hover:brightness-110 active:scale-[0.98] disabled:opacity-40"
         >
           {busy ? "Sending…" : "Send request"}
+          <ArrowRight className="size-4" aria-hidden />
         </button>
       </form>
-      {statuses.data?.some(Boolean) ? (
-        <div className="mt-6">
-          <h3 className="mb-2 text-sm text-muted">Your requests</h3>
-          <ul className="flex flex-col gap-1 text-sm">
-            {statuses.data
-              .filter(Boolean)
-              .reverse()
-              .map((r) => (
-                <li key={r!.id} className="flex justify-between gap-3">
-                  <span className="truncate">
-                    {r!.artist} – {r!.title}
-                  </span>
-                  <span
-                    className={
-                      r!.status === "played" || r!.status === "approved"
-                        ? "text-[var(--brand)]"
-                        : "text-muted"
-                    }
-                  >
-                    {STATUS[r!.status] ?? r!.status}
-                  </span>
-                </li>
-              ))}
-          </ul>
-        </div>
-      ) : null}
-    </section>
+    </div>
+  );
+}
+
+const STATUS: Record<string, string> = {
+  pending: "Waiting for the studio",
+  approved: "Approved, coming up",
+  played: "Played",
+  rejected: "Not this time",
+  expired: "Expired",
+};
+
+function YourRequests({ mine }: { mine: number[] }) {
+  const statuses = useQuery({
+    queryKey: ["req-status", mine],
+    queryFn: () =>
+      Promise.all(
+        mine.map((id) =>
+          get<{ request: { id: number; status: string; artist: string; title: string } }>(
+            `/api/public/requests/${id}`,
+          )
+            .then((r) => r.request)
+            .catch(() => null),
+        ),
+      ),
+    enabled: mine.length > 0,
+    refetchInterval: 30_000,
+  });
+  const rows = (statuses.data ?? []).filter(
+    (r): r is { id: number; status: string; artist: string; title: string } => Boolean(r),
+  );
+  return (
+    <aside
+      aria-labelledby="mine-title"
+      className="nwfm-rise self-start rounded-3xl bg-[#17191c] p-6 ring-1 ring-white/5 md:p-8"
+      style={{ animationDelay: "80ms" }}
+    >
+      <h2 id="mine-title" className="text-xl font-bold tracking-tight">
+        Your requests
+      </h2>
+      <p className="mt-1 text-xs text-white/40">Last 5, live from the studio.</p>
+      {rows.length ? (
+        <ul className="mt-4">
+          {[...rows].reverse().map((r) => (
+            <li
+              key={r.id}
+              className="flex items-center justify-between gap-3 border-b border-white/5 py-3 last:border-0"
+            >
+              <span className="truncate text-sm">
+                {r.artist} – {r.title}
+              </span>
+              <span
+                className={
+                  r.status === "played" || r.status === "approved"
+                    ? "shrink-0 rounded-full bg-[var(--nwfm-accent)] px-3 py-1 text-xs font-bold text-black"
+                    : r.status === "pending"
+                      ? "shrink-0 rounded-full border border-white/15 px-3 py-1 text-xs text-white/60"
+                      : "shrink-0 rounded-full bg-white/5 px-3 py-1 text-xs text-white/35"
+                }
+              >
+                {STATUS[r.status] ?? r.status}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-6 text-sm text-white/40">
+          No requests yet. Send one and it shows up here with its live status.
+        </p>
+      )}
+    </aside>
   );
 }

@@ -262,6 +262,16 @@ test("live studio: fake mic goes live, ducks, and ends", async ({ page }) => {
 
 test("public listen page plays the stream", async ({ page }) => {
   await page.goto("/listen");
+  // The demo stack only starts Icecast when the binary exists (Linux CI).
+  // Without it there is no stream source at all (/stream/* 500s), so the
+  // audio assertion is meaningless — skip instead of failing on the env.
+  const ready = (await (await page.request.get("/api/ready")).json()) as {
+    checks?: { icecast?: { ok?: boolean } };
+  };
+  test.skip(
+    !ready.checks?.icecast?.ok,
+    "no Icecast on this machine — demo stack has no stream source",
+  );
   await page.getByRole("button", { name: "Play live" }).click();
   await expect
     .poll(async () => page.evaluate(() => document.querySelector("audio")?.currentTime ?? 0), {
