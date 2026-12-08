@@ -153,9 +153,22 @@ body {
 .nwfm-live-dot {
   animation: nwfm-live 1.6s ease-in-out infinite;
 }
+@keyframes nwfm-eq {
+  from {
+    transform: scaleY(0.35);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+.nwfm-eq {
+  transform-origin: bottom;
+  animation: nwfm-eq 0.55s ease-in-out infinite alternate;
+}
 @media (prefers-reduced-motion: reduce) {
   .nwfm-rise,
-  .nwfm-live-dot {
+  .nwfm-live-dot,
+  .nwfm-eq {
     animation: none !important;
   }
 }

@@ -10,7 +10,7 @@
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, Loader2, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { ArrowRight, Loader2, Mic, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import {
   isActive,
   loadStreams,
@@ -112,6 +112,36 @@ export function brandStyle(colors: Record<string, string> | undefined): CSSPrope
 const field =
   "h-11 w-full rounded-xl border border-white/10 bg-black/30 px-4 text-sm text-white placeholder:text-white/30 transition focus:border-[var(--nwfm-accent)] focus:outline-none";
 
+/** Fixed heights (px) for the decorative EQ bars next to the play button. */
+const EQ_BARS = [14, 22, 30, 18, 36, 26, 12, 32, 20, 38, 24, 16];
+
+/** Subtle lime waveform behind the hero panel — decoration only. */
+function HeroWave() {
+  return (
+    <svg
+      className="pointer-events-none absolute inset-y-0 right-0 h-full w-3/5 text-[var(--nwfm-accent)] opacity-[0.05]"
+      viewBox="0 0 400 200"
+      preserveAspectRatio="none"
+      aria-hidden
+    >
+      {Array.from({ length: 60 }, (_, i) => {
+        const h = 20 + Math.abs(Math.sin(i * 1.7)) * 150;
+        return (
+          <rect
+            key={i}
+            x={i * 6.7}
+            y={(200 - h) / 2}
+            width={3}
+            height={h}
+            rx={1.5}
+            fill="currentColor"
+          />
+        );
+      })}
+    </svg>
+  );
+}
+
 export default function Listen() {
   const np = useNowPlaying();
   const d = np.data;
@@ -167,7 +197,10 @@ export default function Listen() {
             <Link to="/listen/schedule" className="transition hover:text-[var(--nwfm-accent)]">
               Schedule
             </Link>
-            <a href="#request" className="transition hover:text-[var(--nwfm-accent)]">
+            <a
+              href="#request"
+              className="rounded-full border border-white/20 px-4 py-2 font-medium text-white/80 transition hover:border-[var(--nwfm-accent)] hover:text-[var(--nwfm-accent)]"
+            >
               Request a song
             </a>
           </nav>
@@ -179,111 +212,127 @@ export default function Listen() {
           className="nwfm-rise mx-auto max-w-6xl px-5 pt-10 md:pt-16"
           aria-label="Now playing"
         >
-          <div className="grid items-center gap-10 lg:grid-cols-[minmax(0,440px)_1fr]">
-            <div className="relative">
-              <div
-                className="absolute -inset-8 rounded-full bg-[var(--nwfm-accent)]/10 blur-3xl"
-                aria-hidden
-              />
-              <img
-                src={np0?.artworkUrl ?? "/api/media/0/artwork"}
-                alt=""
-                className="relative aspect-square w-full rounded-2xl object-cover shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)] ring-1 ring-white/10"
-              />
-            </div>
-            <div className="flex flex-col gap-6">
-              <p className="flex flex-wrap items-center gap-2">
-                {d?.live.active ? (
-                  <span className="nwfm-display inline-flex items-center gap-2 rounded-full bg-[var(--nwfm-accent)] px-3 py-1 text-xs font-bold uppercase tracking-widest text-black">
-                    <span className="nwfm-live-dot size-1.5 rounded-full bg-black" aria-hidden />
-                    Live{d.live.dj ? ` with ${d.live.dj}` : ""}
-                  </span>
-                ) : d?.onAir ? (
-                  <span className="nwfm-display rounded-full border border-white/15 px-3 py-1 text-xs font-bold uppercase tracking-widest text-white/70">
-                    Now playing
-                  </span>
-                ) : (
-                  <span className="nwfm-display rounded-full border border-white/15 px-3 py-1 text-xs font-bold uppercase tracking-widest text-white/40">
-                    Off air
-                  </span>
-                )}
-                {np0?.isRequest ? (
-                  <span className="nwfm-display rounded-full border border-[var(--nwfm-accent)]/60 px-3 py-1 text-xs font-bold uppercase tracking-widest text-[var(--nwfm-accent)]">
-                    Listener request
-                  </span>
-                ) : null}
-              </p>
-              <div>
-                <h1
-                  className="nwfm-display text-5xl font-bold leading-[0.95] tracking-tight md:text-7xl"
-                  aria-live="polite"
-                >
-                  {np0?.title ?? (np.isLoading ? " " : "Music")}
-                </h1>
-                <p className="mt-3 text-xl text-white/50 md:text-2xl">{np0?.artist}</p>
+          <div className="relative overflow-hidden rounded-[2rem] bg-[#131313] p-6 ring-1 ring-white/5 md:p-12">
+            <HeroWave />
+            <div className="relative grid items-center gap-10 lg:grid-cols-[minmax(0,440px)_1fr]">
+              <div className="relative">
+                <div
+                  className="absolute -inset-8 rounded-full bg-[var(--nwfm-accent)]/10 blur-3xl"
+                  aria-hidden
+                />
+                <img
+                  src={np0?.artworkUrl ?? "/api/media/0/artwork"}
+                  alt=""
+                  className="relative aspect-square w-full rounded-2xl object-cover shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9)] ring-1 ring-white/10"
+                />
               </div>
-
-              <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
-                <button
-                  type="button"
-                  onClick={togglePlay}
-                  aria-label={isActive(player) ? "Stop" : "Play live"}
-                  className="flex size-16 items-center justify-center rounded-full bg-[var(--nwfm-accent)] text-black shadow-[0_12px_40px_-10px_rgba(216,255,54,0.5)] transition hover:scale-105 hover:brightness-110 active:scale-95 md:size-20"
-                >
-                  {busy ? (
-                    <Loader2 className="size-7 animate-spin md:size-8" />
-                  ) : playing ? (
-                    <Pause className="size-7 md:size-9" fill="currentColor" />
+              <div className="flex flex-col gap-6">
+                <p className="flex flex-wrap items-center gap-2">
+                  {d?.live.active ? (
+                    <span className="nwfm-display inline-flex items-center gap-2 rounded-full bg-[var(--nwfm-accent)] px-3 py-1 text-xs font-bold uppercase tracking-widest text-black">
+                      <span className="nwfm-live-dot size-1.5 rounded-full bg-black" aria-hidden />
+                      Live{d.live.dj ? ` with ${d.live.dj}` : ""}
+                    </span>
+                  ) : d?.onAir ? (
+                    <span className="nwfm-display rounded-full border border-white/15 px-3 py-1 text-xs font-bold uppercase tracking-widest text-white/70">
+                      Now playing
+                    </span>
                   ) : (
-                    <Play className="ml-1 size-7 md:size-9" fill="currentColor" />
+                    <span className="nwfm-display rounded-full border border-white/15 px-3 py-1 text-xs font-bold uppercase tracking-widest text-white/40">
+                      Off air
+                    </span>
                   )}
-                </button>
-                <div className="flex flex-col gap-3">
-                  <span className="flex items-center gap-3 text-sm text-white/55">
-                    {player === "playing" && streamMeter() ? (
-                      <MiniVu ch={levels} label="Stream level" className="w-24" />
-                    ) : null}
-                    {player === "error"
-                      ? "The stream can't be reached right now. Try another quality or come back in a minute."
-                      : player === "buffering"
-                        ? "Buffering…"
-                        : player === "reconnecting"
-                          ? "Reconnecting…"
-                          : playing
-                            ? "Playing live"
-                            : `${d?.listeners ?? 0} listening`}
-                  </span>
-                  <div className="flex items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setMuted(!muted)}
-                      aria-label={muted ? "Unmute" : "Mute"}
-                      className="text-white/55 transition hover:text-white"
-                    >
-                      {muted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
-                    </button>
-                    <input
-                      type="range"
-                      min={0}
-                      max={1}
-                      step={0.01}
-                      value={volume}
-                      onChange={(e) => setVolume(Number(e.target.value))}
-                      aria-label="Volume"
-                      className="w-32 accent-[#d8ff36] md:w-40"
-                    />
-                    <select
-                      value={mount}
-                      onChange={(e) => setMount(e.target.value)}
-                      aria-label="Stream quality"
-                      className="h-9 rounded-lg border border-white/10 bg-white/5 px-2 text-sm text-white/70 focus:border-[var(--nwfm-accent)] focus:outline-none"
-                    >
-                      {d?.streams.mounts.map((m) => (
-                        <option key={m.mount} value={m.mount} className="bg-[#17191c]">
-                          {m.codec.toUpperCase()} {m.bitrate}
-                        </option>
-                      ))}
-                    </select>
+                  {np0?.isRequest ? (
+                    <span className="nwfm-display rounded-full border border-[var(--nwfm-accent)]/60 px-3 py-1 text-xs font-bold uppercase tracking-widest text-[var(--nwfm-accent)]">
+                      Listener request
+                    </span>
+                  ) : null}
+                </p>
+                <div>
+                  <h1
+                    className="nwfm-display text-5xl font-bold leading-[0.95] tracking-tight md:text-7xl"
+                    aria-live="polite"
+                  >
+                    {np0?.title ?? (np.isLoading ? " " : "Music")}
+                  </h1>
+                  <p className="mt-3 text-xl text-white/50 md:text-2xl">{np0?.artist}</p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-4">
+                  <button
+                    type="button"
+                    onClick={togglePlay}
+                    aria-label={isActive(player) ? "Stop" : "Play live"}
+                    className="flex size-16 items-center justify-center rounded-full bg-[var(--nwfm-accent)] text-black shadow-[0_12px_40px_-10px_rgba(216,255,54,0.5)] transition hover:scale-105 hover:brightness-110 active:scale-95 md:size-20"
+                  >
+                    {busy ? (
+                      <Loader2 className="size-7 animate-spin md:size-8" />
+                    ) : playing ? (
+                      <Pause className="size-7 md:size-9" fill="currentColor" />
+                    ) : (
+                      <Play className="ml-1 size-7 md:size-9" fill="currentColor" />
+                    )}
+                  </button>
+                  <div className="flex items-end gap-[3px]" aria-hidden>
+                    {EQ_BARS.map((h, i) => (
+                      <span
+                        key={i}
+                        className={
+                          playing
+                            ? "nwfm-eq w-1 rounded-full bg-[var(--nwfm-accent)]"
+                            : "w-1 rounded-full bg-white/15"
+                        }
+                        style={{ height: `${h}px`, animationDelay: `${i * 70}ms` }}
+                      />
+                    ))}
+                  </div>
+                  <div className="flex flex-col gap-3">
+                    <span className="flex items-center gap-3 text-sm text-white/55">
+                      {player === "playing" && streamMeter() ? (
+                        <MiniVu ch={levels} label="Stream level" className="w-24" />
+                      ) : null}
+                      {player === "error"
+                        ? "The stream can't be reached right now. Try another quality or come back in a minute."
+                        : player === "buffering"
+                          ? "Buffering…"
+                          : player === "reconnecting"
+                            ? "Reconnecting…"
+                            : playing
+                              ? "Playing live"
+                              : `${d?.listeners ?? 0} listening`}
+                    </span>
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setMuted(!muted)}
+                        aria-label={muted ? "Unmute" : "Mute"}
+                        className="text-white/55 transition hover:text-white"
+                      >
+                        {muted ? <VolumeX className="size-5" /> : <Volume2 className="size-5" />}
+                      </button>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.01}
+                        value={volume}
+                        onChange={(e) => setVolume(Number(e.target.value))}
+                        aria-label="Volume"
+                        className="w-32 accent-[#d8ff36] md:w-40"
+                      />
+                      <select
+                        value={mount}
+                        onChange={(e) => setMount(e.target.value)}
+                        aria-label="Stream quality"
+                        className="h-9 rounded-lg border border-white/10 bg-white/5 px-2 text-sm text-white/70 focus:border-[var(--nwfm-accent)] focus:outline-none"
+                      >
+                        {d?.streams.mounts.map((m) => (
+                          <option key={m.mount} value={m.mount} className="bg-[#17191c]">
+                            {m.codec.toUpperCase()} {m.bitrate}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
                   </div>
                 </div>
               </div>
@@ -291,7 +340,7 @@ export default function Listen() {
           </div>
         </section>
 
-        <div className="mx-auto mt-16 grid max-w-6xl gap-12 px-5 md:mt-24 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+        <div className="mx-auto mt-16 grid max-w-6xl gap-12 px-5 md:mt-24 lg:grid-cols-[minmax(0,4fr)_minmax(0,5fr)_minmax(0,3fr)]">
           <section
             aria-labelledby="up-next"
             className="nwfm-rise"
@@ -338,18 +387,18 @@ export default function Listen() {
               {history.data?.items.map((h, i) => (
                 <li
                   key={i}
-                  className="flex items-center gap-3 rounded-xl bg-white/[0.04] p-2.5 ring-1 ring-white/5 transition hover:bg-white/[0.07] hover:ring-white/15"
+                  className="overflow-hidden rounded-xl bg-white/[0.04] ring-1 ring-white/5 transition hover:bg-white/[0.07] hover:ring-white/15"
                 >
                   <img
                     src={h.artworkUrl ?? "/api/media/0/artwork"}
                     alt=""
-                    className="size-12 shrink-0 rounded-lg object-cover"
+                    className="aspect-square w-full object-cover"
                     loading="lazy"
                   />
-                  <div className="min-w-0">
+                  <div className="p-3">
                     <p className="truncate text-sm font-medium">{h.title}</p>
                     <p className="truncate text-xs text-white/45">{h.artist}</p>
-                    <p className="text-[11px] tabular-nums text-white/30">
+                    <p className="mt-0.5 text-[11px] tabular-nums text-white/30">
                       {clock(Date.parse(h.startedAt), d?.station.timezone, false)}
                     </p>
                   </div>
@@ -357,6 +406,30 @@ export default function Listen() {
               ))}
             </ul>
           </section>
+          <aside
+            aria-label="Request a song"
+            className="nwfm-rise flex flex-col justify-between gap-8 self-start rounded-3xl bg-[var(--nwfm-accent)] p-6 text-black md:p-7"
+            style={{ animationDelay: "200ms" }}
+          >
+            <div>
+              <Mic className="size-9" aria-hidden />
+              <h2 className="nwfm-display mt-4 text-2xl font-bold leading-[1.05] tracking-tight">
+                Your music.
+                <br />
+                Our radio.
+              </h2>
+              <p className="mt-3 text-sm font-medium text-black/70">
+                Can't find your track? Send it anyway — the studio hunts down every request.
+              </p>
+            </div>
+            <a
+              href="#request"
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-full bg-black px-5 text-xs font-bold uppercase tracking-widest text-[var(--nwfm-accent)] transition hover:opacity-80"
+            >
+              Request a song
+              <ArrowRight className="size-4" aria-hidden />
+            </a>
+          </aside>
         </div>
 
         <section
@@ -453,94 +526,104 @@ function RequestForm({ mine, setMine }: { mine: number[]; setMine: (ids: number[
         Request a song
       </h2>
       <p className="mt-2 text-sm text-white/50">
-        Search our library, add a dedication if you like. The studio reviews every request.
+        Find a track in our library — or send it anyway, the studio will look for it.
       </p>
-      <form onSubmit={submit} className="mt-6 flex flex-col gap-3">
-        {picked ? (
-          <div className="flex items-center justify-between rounded-xl border border-[var(--nwfm-accent)]/60 bg-[var(--nwfm-accent)]/5 px-4 py-3">
-            <span className="text-sm">
-              {picked.artist} – {picked.title}
-            </span>
-            <button
-              type="button"
-              className="text-sm text-white/50 transition hover:text-white"
-              onClick={() => setPicked(null)}
-            >
-              Change
-            </button>
-          </div>
-        ) : (
-          <div className="relative">
-            <input
-              className={field}
-              placeholder="Search artist or title"
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              aria-label="Search the library"
-            />
-            {results.data?.items.length ? (
-              <ul className="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded-xl bg-[#1d2025] py-1 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.8)] ring-1 ring-white/10">
-                {results.data.items.map((r) => (
-                  <li key={r.id}>
-                    <button
-                      type="button"
-                      className="w-full px-4 py-2.5 text-left text-sm transition hover:bg-white/5"
-                      onClick={() => setPicked(r)}
-                    >
-                      {r.artist} – {r.title}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {q.length >= 2 && results.data?.items.length === 0 ? (
-              <div className="mt-2 grid grid-cols-2 gap-2">
-                <p className="col-span-2 text-sm text-white/45">
-                  Not in the library? Send it anyway and the studio will look for it.
+      <form onSubmit={submit} className="mt-6 grid gap-x-8 gap-y-3 md:grid-cols-2">
+        <div className="flex flex-col gap-3">
+          <p className="nwfm-display text-xs font-bold uppercase tracking-widest text-white/40">
+            In the library
+          </p>
+          {picked ? (
+            <div className="flex h-11 items-center justify-between gap-3 rounded-xl border border-[var(--nwfm-accent)]/60 bg-[var(--nwfm-accent)]/5 px-4">
+              <span className="truncate text-sm">
+                {picked.artist} – {picked.title}
+              </span>
+              <button
+                type="button"
+                className="shrink-0 text-sm text-white/50 transition hover:text-white"
+                onClick={() => setPicked(null)}
+              >
+                Change
+              </button>
+            </div>
+          ) : (
+            <div className="relative">
+              <input
+                className={field}
+                placeholder="Search artist or title"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                aria-label="Search the library"
+              />
+              {results.data?.items.length ? (
+                <ul className="absolute z-10 mt-1 max-h-64 w-full overflow-y-auto rounded-xl bg-[#1d2025] py-1 shadow-[0_20px_60px_-15px_rgba(0,0,0,0.8)] ring-1 ring-white/10">
+                  {results.data.items.map((r) => (
+                    <li key={r.id}>
+                      <button
+                        type="button"
+                        className="w-full px-4 py-2.5 text-left text-sm transition hover:bg-white/5"
+                        onClick={() => setPicked(r)}
+                      >
+                        {r.artist} – {r.title}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+              {q.length >= 2 && results.data?.items.length === 0 ? (
+                <p className="mt-2 text-sm text-white/45">
+                  Not in the library? Use the manual fields — the studio will hunt it down.
                 </p>
-                <input
-                  className={field}
-                  placeholder="Artist"
-                  value={free.artist || q}
-                  onChange={(e) => setFree({ ...free, artist: e.target.value })}
-                  aria-label="Artist"
-                />
-                <input
-                  className={field}
-                  placeholder="Title"
-                  value={free.title}
-                  onChange={(e) => setFree({ ...free, title: e.target.value })}
-                  aria-label="Title"
-                  required
-                />
-              </div>
-            ) : null}
-          </div>
-        )}
-        <input
-          className={field}
-          placeholder="Dedication (optional)"
-          value={dedication}
-          onChange={(e) => setDedication(e.target.value)}
-          maxLength={300}
-          aria-label="Dedication"
-        />
-        <textarea
-          className={`${field} h-20 py-2`}
-          placeholder="Message to the studio (optional)"
-          value={message}
-          onChange={(e) => setMessage(e.target.value)}
-          maxLength={500}
-          aria-label="Message"
-        />
-        <input
-          className={field}
-          placeholder="Your name (optional)"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          maxLength={80}
-          aria-label="Your name"
-        />
+              ) : null}
+            </div>
+          )}
+          <textarea
+            className={`${field} h-24 py-2`}
+            placeholder="Message to the studio (optional)"
+            value={message}
+            onChange={(e) => setMessage(e.target.value)}
+            maxLength={500}
+            aria-label="Message"
+          />
+        </div>
+        <div className="flex flex-col gap-3">
+          <p className="nwfm-display text-xs font-bold uppercase tracking-widest text-white/40">
+            Or enter manually
+          </p>
+          <input
+            className={field}
+            placeholder="Artist"
+            value={free.artist}
+            onChange={(e) => setFree({ ...free, artist: e.target.value })}
+            maxLength={200}
+            aria-label="Artist"
+          />
+          <input
+            className={field}
+            placeholder="Title"
+            value={free.title}
+            onChange={(e) => setFree({ ...free, title: e.target.value })}
+            maxLength={200}
+            aria-label="Title"
+            required={!picked}
+          />
+          <textarea
+            className={`${field} h-24 py-2`}
+            placeholder="A dedication… (optional)"
+            value={dedication}
+            onChange={(e) => setDedication(e.target.value)}
+            maxLength={300}
+            aria-label="Dedication"
+          />
+          <input
+            className={field}
+            placeholder="Your name (optional)"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={80}
+            aria-label="Your name"
+          />
+        </div>
         <input
           tabIndex={-1}
           autoComplete="off"
@@ -549,27 +632,29 @@ function RequestForm({ mine, setMine }: { mine: number[]; setMine: (ids: number[
           onChange={(e) => setWebsite(e.target.value)}
           aria-hidden
         />
-        {error ? (
-          <p role="alert" className="rounded-xl bg-[#ff4d4f]/10 px-4 py-3 text-sm text-[#ff8a8b]">
-            {error}
-          </p>
-        ) : null}
-        {sent ? (
-          <p
-            role="status"
-            className="rounded-xl bg-[var(--nwfm-accent)]/10 px-4 py-3 text-sm text-[var(--nwfm-accent)]"
+        <div className="flex flex-col gap-3 md:col-span-2">
+          {error ? (
+            <p role="alert" className="rounded-xl bg-[#ff4d4f]/10 px-4 py-3 text-sm text-[#ff8a8b]">
+              {error}
+            </p>
+          ) : null}
+          {sent ? (
+            <p
+              role="status"
+              className="rounded-xl bg-[var(--nwfm-accent)]/10 px-4 py-3 text-sm text-[var(--nwfm-accent)]"
+            >
+              Request sent — the studio will review it.
+            </p>
+          ) : null}
+          <button
+            type="submit"
+            disabled={busy || (!picked && !free.title.trim())}
+            className="inline-flex h-12 items-center justify-center gap-2 self-start rounded-full bg-[var(--nwfm-accent)] px-6 text-sm font-bold uppercase tracking-wide text-black transition hover:brightness-110 active:scale-[0.98] disabled:opacity-40"
           >
-            Request sent — the studio will review it.
-          </p>
-        ) : null}
-        <button
-          type="submit"
-          disabled={busy || (!picked && q.length < 2)}
-          className="mt-1 inline-flex h-12 items-center justify-center gap-2 rounded-full bg-[var(--nwfm-accent)] px-6 text-sm font-bold uppercase tracking-wide text-black transition hover:brightness-110 active:scale-[0.98] disabled:opacity-40"
-        >
-          {busy ? "Sending…" : "Send request"}
-          <ArrowRight className="size-4" aria-hidden />
-        </button>
+            {busy ? "Sending…" : "Send request"}
+            <ArrowRight className="size-4" aria-hidden />
+          </button>
+        </div>
       </form>
     </div>
   );
