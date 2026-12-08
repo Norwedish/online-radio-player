@@ -7,12 +7,30 @@ import { expect, test, type Page } from "@playwright/test";
 
 const PASSWORD = "demo-password-123";
 
+type Cookie = Parameters<Page["context"]["addCookies"]>[0][number];
+
+/**
+ * Login is rate-limited to 10/min per IP and the serial suite would otherwise
+ * fire ~10 logins in the first seconds on a fast CI runner. Cache each user's
+ * session cookies and replay them; fall back to a real login when a session
+ * was revoked in the meantime (e.g. the roles test signs dj out).
+ */
+const sessionCache = new Map<string, Cookie[]>();
+
 async function login(page: Page, username: string): Promise<void> {
+  const cached = sessionCache.get(username);
+  if (cached) {
+    await page.context().addCookies(cached);
+    await page.goto("/admin");
+    // Still bounced to /login → the session was revoked; sign in for real.
+    if (!page.url().includes("/login")) return;
+  }
   await page.goto("/login");
   await page.getByLabel("Username or email").fill(username);
   await page.getByLabel("Password").fill(PASSWORD);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL("**/admin");
+  sessionCache.set(username, await page.context().cookies());
 }
 
 test.describe.configure({ mode: "serial" });
@@ -91,10 +109,13 @@ test("studio players: playing A takes over from automation, hand back resumes it
   await expect(track).toBeVisible();
   await track.getByRole("button", { name: /into player A$/ }).click();
   await expect(a.getByText("Cued", { exact: true })).toBeVisible();
-  // Drag-and-drop from the drawer onto player B.
+  // Drag-and-drop from the drawer onto player B. The drag can be silently
+  // cancelled by a list re-render, so retry the drop until the cue sticks.
   const b = page.getByRole("region", { name: "Player B" });
-  await track.dragTo(b);
-  await expect(b.getByText("Cued", { exact: true })).toBeVisible();
+  await expect(async () => {
+    await track.dragTo(b);
+    await expect(b.getByText("Cued", { exact: true })).toBeVisible();
+  }).toPass({ timeout: 15_000 });
   // …and onto pre-listen.
   const prelisten = page
     .locator("section")
@@ -152,26 +173,59 @@ test("media: search and edit tags", async ({ page }) => {
 });
 
 test("media: cue transport marks points and respects the cue points", async ({ page }) => {
+  // Auto cue detection is a background job (5 tracks / 20 s), so on a fresh
+  // CI database most tracks are still unmeasured. Ask the API to analyze a
+  // few candidates on demand until one has detected cue points.
+  test.setTimeout(120_000);
   await login(page, "operator");
   await page.goto("/admin/media");
   // The test pins the track it opens to manual, so it cannot always take the
   // first row: pick one that still has automatic cue points.
   const autoTitle = await page.evaluate(async () => {
-    const res = await fetch("/api/media?limit=500&sort=artist");
-    const data = await res.json();
-    const items = (data.items ?? []) as {
+    type Item = {
       id: number;
       title: string;
       cue_source?: string;
       autocue_json?: string | null;
-    }[];
-    const counts = new Map<string, number>();
-    for (const m of items) counts.set(m.title, (counts.get(m.title) ?? 0) + 1);
-    // A unique title keeps the search unambiguous after earlier runs pinned
-    // other copies to manual.
-    const m = items.find(
-      (x) => x.cue_source !== "manual" && x.autocue_json && counts.get(x.title) === 1,
-    );
+    };
+    const list = async (): Promise<Item[]> => {
+      const res = await fetch("/api/media?limit=500&sort=artist");
+      return ((await res.json()).items ?? []) as Item[];
+    };
+    const unique = (items: Item[]): Map<string, number> => {
+      const counts = new Map<string, number>();
+      for (const m of items) counts.set(m.title, (counts.get(m.title) ?? 0) + 1);
+      return counts;
+    };
+    const found = async (): Promise<Item | null> => {
+      const items = await list();
+      const counts = unique(items);
+      // A unique title keeps the search unambiguous after earlier runs pinned
+      // other copies to manual.
+      return (
+        items.find(
+          (x) => x.cue_source !== "manual" && x.autocue_json && counts.get(x.title) === 1,
+        ) ?? null
+      );
+    };
+    const deadline = Date.now() + 90_000;
+    let m = await found();
+    while (!m && Date.now() < deadline) {
+      const items = await list();
+      const counts = unique(items);
+      const candidates = items
+        .filter((x) => x.cue_source !== "manual" && !x.autocue_json && counts.get(x.title) === 1)
+        .slice(0, 3);
+      for (const c of candidates) {
+        await fetch(`/api/media/${c.id}/analyze`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+        });
+      }
+      await new Promise((r) => setTimeout(r, 1_500));
+      m = await found();
+    }
     return m ? { id: m.id, title: m.title } : null;
   });
   expect(autoTitle).toBeTruthy();
