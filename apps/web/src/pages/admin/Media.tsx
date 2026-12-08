@@ -622,6 +622,7 @@ function MediaEditor({
             outroStart={num(form.outro_start ?? "")}
             disabled={!manage}
             cuesLocked={isAuto}
+            autoCue={detected}
             hint={
               !manage
                 ? "Read-only: you may not manage media."

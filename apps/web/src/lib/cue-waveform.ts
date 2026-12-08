@@ -39,6 +39,30 @@ export interface ResolvedCues {
 /** API limit for fades (mediaPatch: 0–30 s). */
 export const FADE_MAX = 30;
 
+/** The cue points the automatic detection produced (from `autocue_json`). */
+export interface AutoCueSnapshot {
+  cueIn: number;
+  cueOut: number;
+  fadeIn: number;
+  fadeOut: number;
+}
+
+/**
+ * True when the detected automatic points still differ from the current
+ * (resolved, possibly hand-edited) ones — beyond rounding noise. The waveform
+ * draws ghost reference markers only in that case; when they agree (the usual
+ * state in automatic mode) the real handles already show the values.
+ */
+export function autoCueDiffers(auto: AutoCueSnapshot, cur: ResolvedCues): boolean {
+  const diff = (a: number, b: number) => Math.abs(a - b) > 0.05;
+  return (
+    diff(auto.cueIn, cur.cueIn) ||
+    diff(auto.cueOut, cur.cueOut) ||
+    diff(auto.fadeIn, cur.fadeIn) ||
+    diff(auto.fadeOut, cur.fadeOut)
+  );
+}
+
 /** Shortest visible window when zoomed all the way in. */
 export const MIN_VIEW_SPAN = 0.5;
 

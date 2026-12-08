@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyEdit,
+  autoCueDiffers,
   cueGainAt,
   cueTimeLabel,
   effectiveCues,
@@ -94,6 +95,23 @@ describe("effectiveCues", () => {
         120,
       ),
     ).toEqual({ cueIn: 0, cueOut: 120, fadeIn: 0, fadeOut: 3, introEnd: null, outroStart: null });
+  });
+});
+
+describe("autoCueDiffers", () => {
+  const cur = effectiveCues(snap, 120);
+
+  it("is false when the detected points equal the current ones", () => {
+    expect(autoCueDiffers({ cueIn: 10, cueOut: 50, fadeIn: 2, fadeOut: 4 }, cur)).toBe(false);
+  });
+
+  it("ignores rounding noise below five centiseconds", () => {
+    expect(autoCueDiffers({ cueIn: 10.03, cueOut: 50.02, fadeIn: 2, fadeOut: 4 }, cur)).toBe(false);
+  });
+
+  it("is true when any single value moved (e.g. after a manual edit)", () => {
+    expect(autoCueDiffers({ cueIn: 12, cueOut: 50, fadeIn: 2, fadeOut: 4 }, cur)).toBe(true);
+    expect(autoCueDiffers({ cueIn: 10, cueOut: 50, fadeIn: 2, fadeOut: 6 }, cur)).toBe(true);
   });
 });
 

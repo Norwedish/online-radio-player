@@ -154,7 +154,31 @@ test("media: search and edit tags", async ({ page }) => {
 test("media: cue transport marks points and respects the cue points", async ({ page }) => {
   await login(page, "operator");
   await page.goto("/admin/media");
-  await page.getByLabel("Search media").fill("Signal");
+  // The test pins the track it opens to manual, so it cannot always take the
+  // first row: pick one that still has automatic cue points.
+  const autoTitle = await page.evaluate(async () => {
+    const res = await fetch("/api/media?limit=500&sort=artist");
+    const data = await res.json();
+    const items = (data.items ?? []) as {
+      id: number;
+      title: string;
+      cue_source?: string;
+      autocue_json?: string | null;
+    }[];
+    const counts = new Map<string, number>();
+    for (const m of items) counts.set(m.title, (counts.get(m.title) ?? 0) + 1);
+    // A unique title keeps the search unambiguous after earlier runs pinned
+    // other copies to manual.
+    const m = items.find(
+      (x) => x.cue_source !== "manual" && x.autocue_json && counts.get(x.title) === 1,
+    );
+    return m ? { id: m.id, title: m.title } : null;
+  });
+  expect(autoTitle).toBeTruthy();
+  const autoTitleStr = autoTitle!.title;
+  await page.getByLabel("Search media").fill(autoTitleStr);
+  // The search is debounced: wait for the filtered list before clicking.
+  await expect(page.locator("tbody tr").first()).toContainText(autoTitleStr);
   await page.locator("tbody tr").first().click();
   // The track starts with automatic cue points: the transport is there, the
   // waveform editor is locked until the points are pinned as manual.
@@ -178,6 +202,14 @@ test("media: cue transport marks points and respects the cue points", async ({ p
   const paused = await clock.textContent();
   await page.waitForTimeout(400);
   await expect(clock).toHaveText(paused ?? "");
+  // Restore the track to automatic so the test can run again on persisted data.
+  await page.evaluate(async (id: number) => {
+    await fetch(`/api/media/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ cue_source: "auto" }),
+    });
+  }, autoTitle!.id);
 });
 
 test("listener request → moderation → approved", async ({ page, browser }) => {

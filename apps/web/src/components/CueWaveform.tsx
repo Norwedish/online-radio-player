@@ -4,6 +4,8 @@
  * and outro markers, fade ramps, whole-region moves, wheel/button zoom and a playhead
  * that follows the preview player. Edits go through applyEdit so the numeric fields
  * never see invalid values; dragged handles snap to the other markers when close.
+ * The automatic detection's points can be passed as `autoCue`: they render as dashed
+ * ghost markers with their time values whenever they differ from the current points.
  */
 import {
   useEffect,
@@ -18,8 +20,10 @@ import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
 import { get } from "../lib/api";
 import { mmss } from "../lib/format";
 import {
+  type AutoCueSnapshot,
   type CueEdit,
   applyEdit,
+  autoCueDiffers,
   clamp,
   cueTimeLabel,
   effectiveCues,
@@ -108,6 +112,12 @@ export function CueWaveform({
   disabled = false,
   /** Cue and fade handles are locked (automatic cue points); intro/outro stay draggable. */
   cuesLocked = false,
+  /**
+   * The cue points the automatic detection produced. Drawn as dashed ghost
+   * reference markers (with their time values) whenever they differ from the
+   * current points — e.g. after switching to manual editing.
+   */
+  autoCue = null,
   /** Replaces the built-in instructions (e.g. why the editor is disabled). */
   hint,
   /** The preview <audio> the playhead follows and seeks target. */
@@ -126,6 +136,7 @@ export function CueWaveform({
   outroStart: number | null;
   disabled?: boolean;
   cuesLocked?: boolean;
+  autoCue?: AutoCueSnapshot | null;
   hint?: string;
   audioRef: RefObject<HTMLAudioElement | null>;
   onSeek: (t: number) => void;
@@ -154,6 +165,10 @@ export function CueWaveform({
     wave.data && wave.data.duration > 0 ? wave.data.duration : Math.max(0, fallbackDuration);
 
   const current = effectiveCues({ cueIn, cueOut, fadeIn, fadeOut, introEnd, outroStart }, duration);
+  // Ghost reference for the automatic detection: only drawn when it disagrees
+  // with the current points — in automatic mode the real handles already show
+  // the detected values, so ghosting them would just add noise.
+  const ghost = autoCue !== null && autoCueDiffers(autoCue, current) ? autoCue : null;
   const v: WaveView = view
     ? (() => {
         const span = Math.min(view.end - view.start, duration);
@@ -444,7 +459,7 @@ export function CueWaveform({
             : (hint ??
               (disabled
                 ? "Read-only waveform."
-                : "Drag the amber handles for cue in/out, the green I/O markers for intro/outro, the blue dots for fades, the region to move it. Click to place the playhead, scroll to zoom, drag the overview bar below to pan."))}
+                : "Drag the amber handles for cue in/out, the green I/O markers for intro/outro, the blue dots for fades, the region to move it. Click to place the playhead, scroll to zoom, drag the overview bar below to pan. Dashed ghost markers show where the automatic detection places the cues."))}
         </span>
         <div className="flex shrink-0 gap-1">
           <Button
@@ -493,7 +508,7 @@ export function CueWaveform({
           ref={canvasRef}
           style={{ width: "100%", height: TOTAL_H, display: "block", touchAction: "none" }}
           tabIndex={disabled ? -1 : 0}
-          aria-label="Waveform cue editor. Drag the handles to set cue points, the green I/O markers for intro and outro, and the blue dots for fades; arrow keys nudge the nearest cue by 0.1 seconds (Shift for 1 second)."
+          aria-label="Waveform cue editor. Drag the handles to set cue points, the green I/O markers for intro and outro, and the blue dots for fades; dashed ghost markers show the automatic detection; arrow keys nudge the nearest cue by 0.1 seconds (Shift for 1 second)."
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={endDrag}
@@ -621,6 +636,22 @@ export function CueWaveform({
       if (c.fadeOut > FADE_MIN) drawDot(ctx, xfo, yTop);
     }
 
+    // Detected (automatic) points as ghost reference: dashed lines with hollow
+    // time flags on a third row under the real flags, plus hollow fade dots.
+    if (ghost) {
+      // Only the edges that actually moved get a ghost, so an unchanged point
+      // never draws a duplicate on top of its real handle.
+      const moved = (a: number, b: number) => Math.abs(a - b) > 0.05;
+      if (moved(ghost.cueIn, c.cueIn))
+        drawGhostEdge(ctx, timeToX(ghost.cueIn, v, width), cueTimeLabel(ghost.cueIn));
+      if (moved(ghost.cueOut, c.cueOut))
+        drawGhostEdge(ctx, timeToX(ghost.cueOut, v, width), cueTimeLabel(ghost.cueOut));
+      if (ghost.fadeIn > FADE_MIN && moved(ghost.fadeIn, c.fadeIn))
+        drawGhostDot(ctx, timeToX(ghost.cueIn + ghost.fadeIn, v, width), yTop);
+      if (ghost.fadeOut > FADE_MIN && moved(ghost.fadeOut, c.fadeOut))
+        drawGhostDot(ctx, timeToX(ghost.cueOut - ghost.fadeOut, v, width), yTop);
+    }
+
     // Intro/outro markers: dashed line + letter flag at the bottom of the wave
     // (the cue flags and fade dots live at the top).
     if (c.introEnd !== null) drawMarker(ctx, timeToX(c.introEnd, v, width), "I");
@@ -673,6 +704,45 @@ export function CueWaveform({
       g.beginPath();
       g.arc(x, y, 4.5, 0, Math.PI * 2);
       g.fill();
+      g.stroke();
+    }
+
+    /** Hollow ghost edge for a detected (automatic) cue point: reference only. */
+    function drawGhostEdge(g: CanvasRenderingContext2D, x: number, label: string) {
+      if (x < -2 || x > width + 2) return;
+      g.strokeStyle = "rgba(255, 176, 32, 0.45)";
+      g.lineWidth = 1;
+      g.setLineDash([3, 3]);
+      g.beginPath();
+      g.moveTo(x + 0.5, RULER_H);
+      g.lineTo(x + 0.5, RULER_H + WAVE_H);
+      g.stroke();
+      g.font = "600 10px Barlow, sans-serif";
+      const fw = g.measureText(label).width + 10;
+      // Third flag row, under the real in/out flags (which sit at +3 and +19).
+      const fx = clamp(x - fw / 2, 1, width - fw - 1);
+      const fy = RULER_H + 35;
+      g.fillStyle = "rgba(10, 11, 13, 0.8)";
+      g.beginPath();
+      g.roundRect(fx, fy, fw, 14, 3);
+      g.fill();
+      g.strokeStyle = "rgba(255, 176, 32, 0.55)";
+      g.setLineDash([3, 3]);
+      g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = "rgba(255, 176, 32, 0.9)";
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText(label, fx + fw / 2, fy + 7.5);
+    }
+
+    /** Hollow ghost dot: where a detected fade edge sits (vs. the real fade). */
+    function drawGhostDot(g: CanvasRenderingContext2D, x: number, y: number) {
+      if (x < -6 || x > width + 6) return;
+      g.strokeStyle = "rgba(122, 167, 255, 0.65)";
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.arc(x, y, 4.5, 0, Math.PI * 2);
       g.stroke();
     }
 
