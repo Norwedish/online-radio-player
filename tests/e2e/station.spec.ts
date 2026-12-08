@@ -7,7 +7,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 const PASSWORD = "demo-password-123";
 
-type Cookie = Parameters<Page["context"]["addCookies"]>[0][number];
+type Cookie = Parameters<ReturnType<Page["context"]>["addCookies"]>[0][number];
 
 /**
  * Login is rate-limited to 10/min per IP and the serial suite would otherwise
