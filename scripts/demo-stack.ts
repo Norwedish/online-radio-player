@@ -109,7 +109,7 @@ const env = {
   HLS_ENABLED: "1",
   STEREOTOOL_MOCK: "1",
   PORT: String(port),
-  STATION_NAME: process.env.STATION_NAME ?? "Harbour FM",
+  STATION_NAME: process.env.STATION_NAME ?? "NWFM",
 };
 const config = loadRuntimeConfig({ env });
 const icePort = await freePort();
@@ -147,8 +147,8 @@ for (const [i, t] of [
   "Weather bed",
   "Traffic sting",
 ].entries())
-  tone(join(root, "Jingles", `${t}.mp3`), 6 + i * 2, 600 + i * 120, t, "Harbour FM");
-tone(join(root, "Emergency", "emergency-loop.mp3"), 30, 440, "Emergency loop", "Harbour FM");
+  tone(join(root, "Jingles", `${t}.mp3`), 6 + i * 2, 600 + i * 120, t, "NWFM");
+tone(join(root, "Emergency", "emergency-loop.mp3"), 30, 440, "Emergency loop", "NWFM");
 
 if (process.env.DEMO_FRESH_DB === "1")
   for (const f of [config.db.file, `${config.db.file}-wal`, `${config.db.file}-shm`])

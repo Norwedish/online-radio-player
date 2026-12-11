@@ -2,12 +2,12 @@
   "configVersion": 1,
   "station": {
     "id": 1,
-    "name": "Example Station Radio",
+    "name": "NWFM",
     "timezone": "Europe/Amsterdam",
     "locale": "en",
     "domain": "radio.example.com",
     "logoUrl": "/branding/logo.png",
-    "colors": { "primary": "#22c55e", "background": "#0b0f0e" }
+    "colors": { "primary": "#d8ff36", "background": "#101113" }
   },
   "audio": {
     "sampleRate": 48000,

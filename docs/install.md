@@ -51,7 +51,7 @@ Have ready (all optional; the installer works without them and tells you what's 
 ```bash
 sudo ./scripts/install.sh \
   --domain radio.example.com --email ops@example.com \
-  --station-name "Harbour FM" \
+  --station-name "NWFM" \
   --stereotool /root/Stereo_Tool_Generic_plugin.zip --preset /root/harbour.sts \
   --media /mnt/nas-music --emergency /root/station-loop.mp3
 ```

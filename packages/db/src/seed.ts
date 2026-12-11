@@ -94,11 +94,11 @@ export async function seedDatabase(
       db.prepare(
         "INSERT INTO stations (id, name, timezone, locale, logo_url, colors_json, created_at, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?, ?)",
       ).run(
-        options.stationName ?? "My Radio Station",
+        options.stationName ?? "NWFM",
         options.timezone ?? "Europe/Amsterdam",
         options.locale ?? "en",
         null,
-        toJson({ primary: "#22c55e", background: "#0b0f0e" }),
+        toJson({ primary: "#d8ff36", background: "#101113" }),
         now,
         now,
       );
