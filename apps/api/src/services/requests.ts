@@ -253,8 +253,11 @@ export class RequestService {
     title: string | null;
     created_at: string;
     played_at: string | null;
+    /** Cover of the requested library track, when it has one (free-text requests: null). */
+    artworkUrl: string | null;
   } | null {
     const r = this.repos.requests.get(id);
+    const media = r?.media_id ? this.repos.media.get(r.media_id) : undefined;
     return r
       ? {
           id: r.id,
@@ -263,6 +266,7 @@ export class RequestService {
           title: r.title,
           created_at: r.created_at,
           played_at: r.played_at,
+          artworkUrl: media?.artwork_path ? `/api/media/${media.id}/artwork` : null,
         }
       : null;
   }

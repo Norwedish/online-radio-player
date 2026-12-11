@@ -6,6 +6,7 @@
 @import "@fontsource/barlow-condensed/600.css";
 @import "@fontsource/barlow-condensed/700.css";
 @import "@fontsource/space-grotesk/500.css";
+@import "@fontsource/space-grotesk/600.css";
 @import "@fontsource/space-grotesk/700.css";
 @import "@fontsource/inter/400.css";
 @import "@fontsource/inter/500.css";
@@ -118,15 +119,113 @@ body {
   }
 }
 
-/* NWFM public listen page: acid-lime on near-black, Space Grotesk display.
+/* NWFM public site (/listen, /listen/schedule): acid lime on near-black,
+   Space Grotesk display, Barlow Condensed section heads, Inter body.
    Scoped so the rest of the app keeps its broadcast-desk look. */
 .nwfm {
   --nwfm-accent: #d8ff36;
   --nwfm-bg: #101113;
+  --nwfm-charcoal: #1b1c20;
   font-family: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+.nwfm :focus-visible {
+  outline: 2px solid var(--nwfm-accent);
+  outline-offset: 3px;
+}
+.nwfm ::selection {
+  background: rgb(216 255 54 / 0.3);
 }
 .nwfm-display {
   font-family: "Space Grotesk", "Inter", ui-sans-serif, sans-serif;
+}
+.nwfm-cond {
+  font-family: "Barlow Condensed", "Space Grotesk", ui-sans-serif, sans-serif;
+  letter-spacing: 0.01em;
+}
+/* Page backdrop: faint lime glow top-left, deep vignette, film grain. */
+.nwfm-backdrop {
+  background:
+    radial-gradient(70rem 40rem at 18% -10%, rgb(216 255 54 / 0.06), transparent 60%),
+    radial-gradient(60rem 50rem at 100% 0%, rgb(255 255 255 / 0.025), transparent 60%);
+}
+.nwfm-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0.05;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+/* Charcoal panel with a hairline edge and a soft top light. */
+.nwfm-card {
+  background:
+    linear-gradient(180deg, rgb(255 255 255 / 0.025), transparent 40%),
+    linear-gradient(180deg, #1a1b1f, #151619);
+  box-shadow:
+    inset 0 0 0 1px rgb(255 255 255 / 0.075),
+    inset 0 1px 0 rgb(255 255 255 / 0.05),
+    0 30px 80px -40px rgb(0 0 0 / 0.9);
+}
+.nwfm-glow {
+  filter: drop-shadow(0 0 6px rgb(216 255 54 / 0.6));
+}
+/* Volume slider: lime fill up to --val, white thumb. */
+.nwfm-range {
+  appearance: none;
+  height: 20px;
+  background: transparent;
+  cursor: pointer;
+}
+.nwfm-range::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--nwfm-accent) var(--val, 50%),
+    rgb(255 255 255 / 0.14) var(--val, 50%)
+  );
+}
+.nwfm-range::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+}
+.nwfm-range::-moz-range-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--nwfm-accent);
+}
+.nwfm-range::-webkit-slider-thumb {
+  appearance: none;
+  margin-top: -5px;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--nwfm-accent);
+  border: 3px solid #101113;
+  box-shadow:
+    0 0 0 1px var(--nwfm-accent),
+    0 0 14px rgb(216 255 54 / 0.6);
+  transition: transform 0.15s;
+}
+.nwfm-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--nwfm-accent);
+  border: 3px solid #101113;
+  box-shadow:
+    0 0 0 1px var(--nwfm-accent),
+    0 0 14px rgb(216 255 54 / 0.6);
+}
+.nwfm-range:hover::-webkit-slider-thumb {
+  transform: scale(1.15);
+}
+/* Horizontal shelves without a visible scrollbar. */
+.nwfm-scroll {
+  scrollbar-width: none;
+}
+.nwfm-scroll::-webkit-scrollbar {
+  display: none;
 }
 @keyframes nwfm-rise {
   from {
@@ -139,7 +238,33 @@ body {
   }
 }
 .nwfm-rise {
-  animation: nwfm-rise 0.6s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: nwfm-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes nwfm-drop {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.nwfm-drop {
+  animation: nwfm-drop 0.22s ease-out both;
+}
+@keyframes nwfm-fade-in {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    filter: none;
+  }
+}
+.nwfm-fade-in {
+  animation: nwfm-fade-in 0.6s ease-out both;
 }
 @keyframes nwfm-live {
   0%,
@@ -147,15 +272,28 @@ body {
     opacity: 1;
   }
   50% {
-    opacity: 0.35;
+    opacity: 0.25;
   }
 }
 .nwfm-live-dot {
   animation: nwfm-live 1.6s ease-in-out infinite;
 }
+@keyframes nwfm-ping {
+  from {
+    transform: scale(1);
+    opacity: 0.55;
+  }
+  to {
+    transform: scale(1.55);
+    opacity: 0;
+  }
+}
+.nwfm-ping {
+  animation: nwfm-ping 2.2s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
 @keyframes nwfm-eq {
   from {
-    transform: scaleY(0.35);
+    transform: scaleY(0.3);
   }
   to {
     transform: scaleY(1);
@@ -167,7 +305,10 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   .nwfm-rise,
+  .nwfm-drop,
+  .nwfm-fade-in,
   .nwfm-live-dot,
+  .nwfm-ping,
   .nwfm-eq {
     animation: none !important;
   }
