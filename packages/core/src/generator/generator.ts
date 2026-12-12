@@ -117,14 +117,45 @@ function weightedPick<T>(items: T[], weight: (t: T) => number, rnd: () => number
 
 type Level = "strict" | "artist" | "track";
 
+/** "Hello (Radio Edit)" and "hello" are the same song title. */
+export function normalizeTitle(title: string | null | undefined): string {
+  return (title ?? "")
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase()
+    .replace(/\s*[([].*?[)\]]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+/** Repeat gap once a small pool has run out inside an hour. */
+export const EXHAUSTED_REPEAT_GAP_MS = 30 * 60_000;
+
+/**
+ * What this hour already planned: epoch ms of the last start per media id and per
+ * normalized title. `gapMs` is Infinity (no repeat in the hour) until the pool runs out.
+ */
+interface HourRepeats {
+  ids: Map<number, number>;
+  titles: Map<string, number>;
+  gapMs: number;
+}
+
+/** One song per title per hour, also when the artist differs (covers, same-named songs). */
+function repeated(c: Candidate, atMs: number, rep: HourRepeats): boolean {
+  const near = (t: number | undefined) => t !== undefined && Math.abs(atMs - t) < rep.gapMs;
+  const title = normalizeTitle(c.title);
+  return near(rep.ids.get(c.mediaId)) || (title !== "" && near(rep.titles.get(title)));
+}
+
 function eligible(
   c: Candidate,
   sep: SeparationTracker,
   atMs: number,
   level: Level,
-  used: Set<number>,
+  rep: HourRepeats,
 ): boolean {
-  if (used.has(c.mediaId)) return false;
+  if (repeated(c, atMs, rep)) return false;
   if (level === "strict") return sep.canPlay(c.mediaId, c.artist, atMs);
   if (level === "artist") return sep.trackOk(c.mediaId, atMs);
   return true;
@@ -139,7 +170,7 @@ interface FillContext {
   endSec: number;
   input: GenerateHourInput;
   rnd: () => number;
-  used: Set<number>;
+  repeats: HourRepeats;
   warnings: string[];
   stats: GenerateHourResult["stats"];
 }
@@ -168,7 +199,9 @@ function fillMusicBlock(ctx: FillContext): GeneratedItem[] {
       reason,
     });
     separation.add(c.mediaId, c.artist, at(cursor));
-    ctx.used.add(c.mediaId);
+    ctx.repeats.ids.set(c.mediaId, at(cursor));
+    const title = normalizeTitle(c.title);
+    if (title) ctx.repeats.titles.set(title, at(cursor));
     cursor += c.duration;
     ctx.stats.music += 1;
   };
@@ -187,7 +220,9 @@ function fillMusicBlock(ctx: FillContext): GeneratedItem[] {
       // Tail: closer → completer → fill, each at strict then relaxed levels.
       let placed = false;
       for (const level of ["strict", "artist", "track"] as Level[]) {
-        const pool = ctx.pool.filter((c) => eligible(c, separation, at(cursor), level, ctx.used));
+        const pool = ctx.pool.filter((c) =>
+          eligible(c, separation, at(cursor), level, ctx.repeats),
+        );
         const closers = pool.filter(
           (c) => c.duration >= remaining - underrun && c.duration <= remaining + tailOverrun,
         );
@@ -249,7 +284,7 @@ function fillMusicBlock(ctx: FillContext): GeneratedItem[] {
         if (best) {
           const [a, b] = ctx.rnd() < 0.5 ? [best[0], best[1]] : [best[1], best[0]];
           place(a, level === "strict" ? "tail-completer" : "relaxed-artist");
-          if (eligible(b, separation, at(cursor), level, ctx.used)) {
+          if (eligible(b, separation, at(cursor), level, ctx.repeats)) {
             place(b, level === "strict" ? "tail-completer" : "relaxed-artist");
             ctx.stats.completers += 1;
             if (level !== "strict") {
@@ -287,7 +322,7 @@ function fillMusicBlock(ctx: FillContext): GeneratedItem[] {
         const over = ctx.pool
           .filter(
             (c) =>
-              eligible(c, separation, at(cursor), "track", ctx.used) &&
+              eligible(c, separation, at(cursor), "track", ctx.repeats) &&
               c.duration <= remaining + overrunAllowed,
           )
           .sort((a, b) => a.duration - b.duration)[0];
@@ -311,7 +346,7 @@ function fillMusicBlock(ctx: FillContext): GeneratedItem[] {
     for (const level of ["strict", "artist", "track"] as Level[]) {
       const pool = ctx.pool.filter(
         (c) =>
-          eligible(c, separation, at(cursor), level, ctx.used) &&
+          eligible(c, separation, at(cursor), level, ctx.repeats) &&
           c.duration <= remaining + overrunAllowed,
       );
       // Dead-zone look-ahead: avoid picks that leave a remainder too short for any
@@ -339,10 +374,13 @@ function fillMusicBlock(ctx: FillContext): GeneratedItem[] {
       }
     }
     if (!placed) {
-      if (ctx.used.size > 0 && ctx.pool.every((c) => ctx.used.has(c.mediaId))) {
-        // Small pools: allow a repeat inside the same hour rather than dead air.
-        ctx.used.clear();
-        ctx.warnings.push(`${ctx.blockId}: pool exhausted, repeats allowed`);
+      if (
+        ctx.repeats.gapMs > EXHAUSTED_REPEAT_GAP_MS &&
+        ctx.pool.some((c) => repeated(c, at(cursor), ctx.repeats))
+      ) {
+        // Small pools: allow a repeat inside the same hour, but not within 30 minutes.
+        ctx.repeats.gapMs = EXHAUSTED_REPEAT_GAP_MS;
+        ctx.warnings.push(`${ctx.blockId}: pool exhausted, repeats allowed after 30 min`);
         continue;
       }
       ctx.warnings.push(`${ctx.blockId}: no candidate fits at ${Math.round(cursor)} s`);
@@ -362,7 +400,7 @@ export function generateHour(input: GenerateHourInput): GenerateHourResult {
   const rnd = mulberry32(hashSeed(`${input.date}|${input.hour}|${input.seed ?? "pm"}`));
   const warnings: string[] = [];
   const stats = { music: 0, closers: 0, completers: 0, relaxed: 0 };
-  const used = new Set<number>();
+  const repeats: HourRepeats = { ids: new Map(), titles: new Map(), gapMs: Infinity };
   const blocks = [...input.blocks].sort((a, b) => a.start - b.start);
   const items: GeneratedItem[] = [];
   let cursor = 0;
@@ -448,7 +486,7 @@ export function generateHour(input: GenerateHourInput): GenerateHourResult {
       endSec: blockEnd,
       input,
       rnd,
-      used,
+      repeats,
       warnings,
       stats,
     });

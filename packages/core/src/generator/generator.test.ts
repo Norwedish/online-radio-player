@@ -113,6 +113,26 @@ describe("generateHour (M3.3)", () => {
     }
   });
 
+  it("plans a title once per hour, even by different artists, and again the next hour", () => {
+    const s = GENERATOR_SETTINGS_DEFAULTS;
+    const sep = new SeparationTracker(8, s.separation_artist_hours);
+    // 40 different artists all have a song called "Hello" (some as a radio edit).
+    const pool = library(200, 100, 3).map((c, i) =>
+      i < 40 ? { ...c, title: i % 2 ? "Hello (Radio Edit)" : "hello", weight: 50 } : c,
+    );
+    let hours = 0;
+    for (let hour = 0; hour < 12; hour += 1) {
+      const start = hourStartMs("2030-03-12", hour, TZ)!;
+      const r = generateHour(
+        input({ hour, hourStartMs: start, separation: sep, pools: { music: pool } }),
+      );
+      const hellos = r.items.filter((i) => i.title?.toLowerCase().startsWith("hello"));
+      expect(hellos.length).toBeLessThanOrEqual(1);
+      if (hellos.length) hours += 1;
+    }
+    expect(hours).toBeGreaterThan(6);
+  });
+
   it("uses tail closers/completers to land on the boundary", () => {
     let closers = 0;
     let completers = 0;
@@ -130,6 +150,7 @@ describe("generateHour (M3.3)", () => {
       ...library(1)[0]!,
       mediaId: i + 1,
       artist: `A${i}`,
+      title: `Long ${i}`,
       duration: 400 + (i % 7) * 13,
     }));
     const r = generateHour(input({ pools: { music: pool } }));
@@ -148,6 +169,17 @@ describe("generateHour (M3.3)", () => {
     const r = generateHour(input({ pools: { music: tiny } }));
     expect(r.items.filter((i) => i.kind === "music").length).toBeGreaterThan(6);
     expect(r.warnings.some((w) => /relaxed|repeats/.test(w))).toBe(true);
+  });
+
+  it("repeats a song from an exhausted pool only after 30 minutes", () => {
+    const r = generateHour(input({ pools: { music: library(8, 8) } }));
+    const music = r.items.filter((i) => i.kind === "music");
+    expect(music.length).toBeGreaterThan(8);
+    expect(r.warnings.some((w) => w.includes("repeats allowed after 30 min"))).toBe(true);
+    for (const a of music)
+      for (const b of music)
+        if (a !== b && a.title === b.title)
+          expect(Math.abs(a.startSeconds - b.startSeconds)).toBeGreaterThanOrEqual(1800);
   });
 
   it("warns when news media is missing and when no music exists", () => {
