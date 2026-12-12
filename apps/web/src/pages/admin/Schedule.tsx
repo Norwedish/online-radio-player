@@ -25,7 +25,8 @@ import {
 
 interface HourRow {
   hour: number;
-  slot: { id: number; playlistId: number; playlistName: string; enabled: boolean } | null;
+  /** Playlists the music comes from (Christmas, an override, or the decades + General). */
+  source: string;
   override: {
     live?: boolean;
     disabled?: boolean;
@@ -45,7 +46,6 @@ interface HourRow {
 interface ScheduleResponse {
   date: string;
   timezone: string;
-  fallbackMode: boolean;
   christmasMode: boolean;
   hours: HourRow[];
 }
@@ -71,7 +71,6 @@ function PlanView({ date, hour, onClose }: { date: string; hour: number; onClose
           <p className="mb-3 text-sm text-muted">
             {mmss(plan.data.plan.total_seconds)} total · from{" "}
             {plan.data.plan.pools.join(", ") || "–"}{" "}
-            {plan.data.plan.mode === "fallback" ? <Badge tone="warn">fallback mode</Badge> : null}{" "}
             {plan.data.plan.mode === "christmas_news" ? (
               <Badge tone="good">christmas news mode</Badge>
             ) : null}
@@ -178,23 +177,6 @@ export default function Schedule() {
             {manage ? (
               <>
                 <Toggle
-                  checked={Boolean(d?.fallbackMode)}
-                  label="Fallback mode (decades + news)"
-                  onChange={async (v) => {
-                    try {
-                      await post("/api/schedule/fallback-mode", { enabled: v });
-                      toast.success(
-                        v
-                          ? "Fallback mode on; upcoming hours regenerated"
-                          : "Back to the hourly playlists",
-                      );
-                      void refresh();
-                    } catch (e) {
-                      toast.error(errorMessage(e));
-                    }
-                  }}
-                />
-                <Toggle
                   checked={Boolean(d?.christmasMode)}
                   label="Christmas mode (news + Christmas playlist)"
                   onChange={async (v) => {
@@ -203,7 +185,7 @@ export default function Schedule() {
                       toast.success(
                         v
                           ? "Christmas mode on; upcoming hours regenerated"
-                          : "Back to the hourly playlists",
+                          : "Christmas mode off; back to the decades + General",
                       );
                       void refresh();
                     } catch (e) {
@@ -253,11 +235,7 @@ export default function Schedule() {
                     {hourLabel(h.hour)}
                   </td>
                   <td>
-                    <span>
-                      {h.override.live
-                        ? "Live show"
-                        : (h.override.playlistName ?? h.slot?.playlistName ?? "–")}
-                    </span>
+                    <span>{h.override.live ? "Live show" : h.source}</span>
                     <span className="ml-2 inline-flex gap-1">
                       {h.override.live ? (
                         <Badge tone="bad">
@@ -493,7 +471,6 @@ function HourEditor({
   onClose: () => void;
   onSaved: () => void;
 }) {
-  const [slotPlaylist, setSlotPlaylist] = useState(row.slot?.playlistId ?? 0);
   const [override, setOverride] = useState(row.override);
   const [scope, setScope] = useState<"every" | "date">("every");
   const [busy, setBusy] = useState(false);
@@ -504,7 +481,6 @@ function HourEditor({
         Object.entries(override).filter(([, v]) => v !== undefined && v !== "" && v !== false),
       );
       await patch(`/api/schedule/${row.hour}`, {
-        playlistId: slotPlaylist || undefined,
         override: Object.keys(clean).length ? clean : null,
         date: scope === "date" ? date : undefined,
       });
@@ -520,21 +496,6 @@ function HourEditor({
   return (
     <Modal open onClose={onClose} title={`Edit ${hourLabel(row.hour)}`}>
       <div className="flex flex-col gap-4">
-        <Field label="Hour playlist (every day)">
-          {(id) => (
-            <Select
-              id={id}
-              value={slotPlaylist}
-              onChange={(e) => setSlotPlaylist(Number(e.target.value))}
-            >
-              {playlists.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </Select>
-          )}
-        </Field>
         <div className="rounded-md border border-line p-3">
           <p className="mb-3 text-sm text-muted">Override</p>
           <div className="flex flex-col gap-3">
@@ -553,7 +514,7 @@ function HourEditor({
               onChange={(v) => setOverride({ ...override, disabled: v })}
               label="Disable this hour"
             />
-            <Field label="Play from another playlist">
+            <Field label="Play from another playlist (not in christmas mode)">
               {(id) => (
                 <Select
                   id={id}
@@ -562,7 +523,7 @@ function HourEditor({
                     setOverride({ ...override, playlistName: e.target.value || undefined })
                   }
                 >
-                  <option value="">Use the hour playlist</option>
+                  <option value="">Decades + General</option>
                   {playlists.map((p) => (
                     <option key={p.id} value={p.name}>
                       {p.name}

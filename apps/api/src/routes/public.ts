@@ -110,7 +110,7 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext): Promi
           "out_of_range",
           "schedule is available for yesterday through the day after tomorrow",
         );
-      const slots = repos.schedule.slots();
+      const christmas = ctx.generator.christmasMode();
       return {
         date,
         timezone: ctx.generator.tz,
@@ -118,16 +118,11 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext): Promi
           const override = ctx.generator.overrideFor(date, hour);
           const plan = repos.schedule.plan(date, hour);
           const items = plan ? repos.schedule.items(plan.id).filter((i) => i.kind === "music") : [];
-          const slot = slots.find((s) => s.hour === hour);
           return {
             hour,
             title: override.live
               ? "Live"
-              : (override.note ??
-                (override.playlistName ?? slot?.playlist_name ?? "").replace(
-                  /^\[PM\]\s*/,
-                  "Music ",
-                )),
+              : (override.note ?? (christmas ? "Christmas" : (override.playlistName ?? "Music"))),
             live: Boolean(override.live),
             current: date === now.date && hour === now.hour,
             tracks: items

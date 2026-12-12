@@ -1,7 +1,7 @@
 /**
- * Seed (PLAN M1.3): default station, 24 `[PM] HH:00` playlists + schedule
- * slots, decade playlists, General, Nieuws, Jingles, Christmas, Emergency
- * placeholder, default schedule settings/template and the bootstrap admin.
+ * Seed (PLAN M1.3): default station, decade playlists, General, Nieuws,
+ * Jingles, Christmas, Emergency placeholder, default schedule
+ * settings/template and the bootstrap admin. Removes retired empty playlists.
  * Idempotent.
  */
 import type Database from "better-sqlite3";
@@ -14,6 +14,7 @@ import {
   GENERATOR_SETTINGS_DEFAULTS,
   JINGLES_PLAYLIST,
   NEWS_PLAYLIST,
+  RETIRED_DECADE_PLAYLISTS,
   SCHEDULE_KEYS,
   hourPlaylistName,
 } from "@radio/shared";
@@ -25,8 +26,6 @@ export interface SeedOptions {
   stationName?: string;
   timezone?: string;
   locale?: string;
-  /** First date the 24 schedule slots apply (YYYY-MM-DD). Defaults to 2020-01-01. */
-  slotStartDate?: string;
   admin?: { username: string; email?: string; password: string } | null;
   /** Default runtime settings to store under `settings` (e.g. from station.json). */
   settings?: Record<string, unknown>;
@@ -35,7 +34,8 @@ export interface SeedOptions {
 export interface SeedReport {
   stationCreated: boolean;
   playlistsCreated: number;
-  slotsCreated: number;
+  /** Empty retired playlists deleted ([PM] hour playlists, 30s–60s). */
+  playlistsRemoved: number;
   settingsCreated: number;
   adminCreated: boolean;
   adminUsername: string | null;
@@ -82,7 +82,7 @@ export async function seedDatabase(
   const report: SeedReport = {
     stationCreated: false,
     playlistsCreated: 0,
-    slotsCreated: 0,
+    playlistsRemoved: 0,
     settingsCreated: 0,
     adminCreated: false,
     adminUsername: null,
@@ -125,10 +125,23 @@ export async function seedDatabase(
       });
     };
 
-    const prefix = GENERATOR_SETTINGS_DEFAULTS.prefix;
-    const hourPlaylists = Array.from({ length: 24 }, (_, hour) =>
-      ensurePlaylist(hourPlaylistName(hour, prefix), "music", hour, { prefix }),
-    );
+    // Retired playlists (playlist_maker hour playlists, unused decades) go once empty;
+    // one that still holds tracks is left alone so nothing is lost.
+    const retired = [
+      ...Array.from({ length: 24 }, (_, hour) => hourPlaylistName(hour)),
+      ...RETIRED_DECADE_PLAYLISTS,
+    ];
+    for (const name of retired) {
+      const p = repos.playlists.getByName(name);
+      if (!p) continue;
+      const items = db
+        .prepare("SELECT COUNT(*) AS n FROM playlist_items WHERE playlist_id = ?")
+        .get(p.id) as { n: number };
+      if (items.n > 0) continue;
+      db.prepare("DELETE FROM schedule_slots WHERE playlist_id = ?").run(p.id);
+      repos.playlists.delete(p.id);
+      report.playlistsRemoved += 1;
+    }
     DECADE_PLAYLISTS.forEach((name, i) => ensurePlaylist(name, "decade", 100 + i));
     ensurePlaylist(GENERAL_PLAYLIST, "general", 200);
     ensurePlaylist(NEWS_PLAYLIST, "news", 300);
@@ -136,19 +149,10 @@ export async function seedDatabase(
     ensurePlaylist(CHRISTMAS_PLAYLIST, "general", 500);
     ensurePlaylist(EMERGENCY_PLAYLIST, "general", 900, { enabled: false });
 
-    const startDate = options.slotStartDate ?? "2020-01-01";
-    const existingHours = new Set(repos.schedule.slots().map((s) => s.hour));
-    hourPlaylists.forEach((playlist, hour) => {
-      if (existingHours.has(hour)) return;
-      repos.schedule.createSlot({ hour, playlistId: playlist.id, startDate });
-      report.slotsCreated += 1;
-    });
-
     const scheduleDefaults: Record<string, unknown> = {
       [SCHEDULE_KEYS.generator]: GENERATOR_SETTINGS_DEFAULTS,
       [SCHEDULE_KEYS.templateBase]: DEFAULT_TEMPLATE,
       [SCHEDULE_KEYS.templateOverrides]: {},
-      [SCHEDULE_KEYS.fallbackMode]: false,
       [SCHEDULE_KEYS.christmasMode]: false,
     };
     for (const [key, value] of Object.entries(scheduleDefaults)) {

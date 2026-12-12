@@ -106,7 +106,7 @@ export default function Playlists() {
     <>
       <PageHeader
         title="Playlists"
-        description="Each [PM] HH:00 playlist feeds one hour. Decades and General are the fallback-mode pool, Christmas the christmas-mode pool; Nieuws holds the news files."
+        description="The decades and General feed every hour; in christmas mode the Christmas playlist does. Nieuws holds the news files."
         actions={
           manage ? (
             <Button onClick={() => setCreating(true)}>
@@ -118,34 +118,36 @@ export default function Playlists() {
       <div className="grid gap-4 lg:grid-cols-[300px_1fr]">
         <Panel bodyClass="p-2">
           {list.isLoading ? <Spinner /> : null}
-          {groups.map((g) => (
-            <div key={g.label} className="mb-3">
-              <h3 className="px-2 py-1 text-xs text-faint">{g.label}</h3>
-              <ul>
-                {g.items.map((p) => (
-                  <li key={p.id}>
-                    <button
-                      type="button"
-                      onClick={() => setSelected(p.id)}
-                      className={cx(
-                        "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm",
-                        selected === p.id ? "bg-panel-2" : "hover:bg-panel-2/60",
-                        !p.enabled && "opacity-50",
-                      )}
-                    >
-                      <span className="flex-1 truncate">{p.name}</span>
-                      <span
-                        className="font-display text-xs tnum text-faint"
-                        title={`${p.item_count ?? 0} tracks · ${mmss(p.total_seconds ?? 0)} play time`}
+          {groups
+            .filter((g) => g.items.length > 0)
+            .map((g) => (
+              <div key={g.label} className="mb-3">
+                <h3 className="px-2 py-1 text-xs text-faint">{g.label}</h3>
+                <ul>
+                  {g.items.map((p) => (
+                    <li key={p.id}>
+                      <button
+                        type="button"
+                        onClick={() => setSelected(p.id)}
+                        className={cx(
+                          "flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-sm",
+                          selected === p.id ? "bg-panel-2" : "hover:bg-panel-2/60",
+                          !p.enabled && "opacity-50",
+                        )}
                       >
-                        {p.item_count ?? 0} · {mmss(p.total_seconds ?? 0)}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+                        <span className="flex-1 truncate">{p.name}</span>
+                        <span
+                          className="font-display text-xs tnum text-faint"
+                          title={`${p.item_count ?? 0} tracks · ${mmss(p.total_seconds ?? 0)} play time`}
+                        >
+                          {p.item_count ?? 0} · {mmss(p.total_seconds ?? 0)}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
         </Panel>
 
         <div className="flex flex-col gap-4">

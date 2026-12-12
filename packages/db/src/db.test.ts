@@ -32,16 +32,16 @@ afterEach(() => {
 });
 
 describe("seed (M1.3)", () => {
-  it("creates the station, 24 hour playlists, 24 slots and the bootstrap admin", async () => {
+  it("creates the station, the default playlists and the bootstrap admin", async () => {
     const report = await seedDatabase(db, {
       admin: { username: "admin", password: "correct-horse-battery" },
     });
     const repos = createRepositories(db);
     expect(report.stationCreated).toBe(true);
-    expect(repos.schedule.slots()).toHaveLength(24);
+    expect(repos.schedule.slots()).toHaveLength(0);
     const names = repos.playlists.list().map((p) => p.name);
-    expect(names).toContain("[PM] 00:00");
-    expect(names).toContain("[PM] 23:00");
+    expect(names.some((n) => n.startsWith("[PM]"))).toBe(false);
+    expect(names).not.toContain("30s");
     for (const n of ["00s", "90s", "General", "Nieuws", "Jingles", "Christmas", "Emergency"])
       expect(names).toContain(n);
     const admin = repos.users.findByLogin("admin")!;
@@ -60,10 +60,27 @@ describe("seed (M1.3)", () => {
     expect(again).toMatchObject({
       stationCreated: false,
       playlistsCreated: 0,
-      slotsCreated: 0,
+      playlistsRemoved: 0,
       adminCreated: false,
     });
-    expect(createRepositories(db).schedule.slots()).toHaveLength(24);
+  });
+
+  it("removes retired playlists ([PM] hours, 30s–60s) only while they are empty", async () => {
+    await seedDatabase(db);
+    const repos = createRepositories(db);
+    const pm5 = repos.playlists.create({ name: "[PM] 05:00", role: "music" });
+    repos.schedule.createSlot({ hour: 5, playlistId: pm5.id, startDate: "2020-01-01" });
+    repos.playlists.create({ name: "30s", role: "decade" });
+    const pm6 = repos.playlists.create({ name: "[PM] 06:00", role: "music" });
+    const song = repos.media.upsert({ path: "/m/keep.mp3", title: "Keep", duration: 100 }).row;
+    repos.playlists.addItems(pm6.id, [song.id]);
+    const report = await seedDatabase(db);
+    expect(report.playlistsRemoved).toBe(2);
+    const names = repos.playlists.list().map((p) => p.name);
+    expect(names).not.toContain("[PM] 05:00");
+    expect(names).not.toContain("30s");
+    expect(names).toContain("[PM] 06:00");
+    expect(repos.schedule.slots()).toHaveLength(0);
   });
 });
 

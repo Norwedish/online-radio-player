@@ -38,8 +38,8 @@ playlists**: a file is added to every playlist whose name matches a folder on it
 
 ```text
 media/
-  [PM] 07:00/   → the 07:00 hour playlist        80s/ … 90s/  → decade playlists (fallback mode)
-  General/      → general rotation (fills gaps)  Christmas/  → Christmas playlist (christmas mode)
+  00s/ … 90s/   → decade playlists (every hour)  Christmas/  → Christmas playlist (christmas mode)
+  General/      → general rotation (every hour)
   Nieuws/       → news bulletins                 Jingles/    → jingles, stingers, sweepers
   Emergency/    → emergency-loop.mp3             Inbox/      → watch folder + web uploads (auto-imported)
 ```
@@ -72,8 +72,10 @@ media/
   - **In between:** somewhere between those two.
 
   A song that stops abruptly has no fade region; the next one starts the moment it ends. A song
-  can also start under the fading end of the news or a jingle, but the news and jingles always
-  start on their own. The overlap is capped by _max overlap_ (default 6 s). A less negative
+  can also start under the fading end of the news or a jingle, and the news starts under the
+  fading end of the song before it; jingles always start on their own. **Skip** fades the
+  current track out over _Settings → Audio → Skip fade-out_ (default 4 s) while the next one
+  starts. The overlap is capped by _max overlap_ (default 6 s). A less negative
   crossfade threshold (Liquidsoap's default is −7 dB) starts the next song earlier, while the
   old one is still clearly audible.
 
@@ -86,23 +88,24 @@ media/
 
 ## 3. Playlists and the 24-hour schedule
 
-The station runs a fixed grid of **24 one-hour slots**, each fed by its own playlist
-(`[PM] 00:00` … `[PM] 23:00`), with news locked at :00 and :30.
+The station runs a grid of **24 one-hour slots** with news locked at :00 and :30. Every hour's
+music comes from the decade playlists (`00s`, `10s`, `20s`, `70s`, `80s`, `90s`) + `General`;
+playlist weight sets each playlist's share. A song title is planned at most once per hour.
 
-- _Playlists_: add/remove/reorder tracks; set weight and rotation; create extra playlists.
-- _Schedule_: the 24 h grid. Per hour you can switch the playlist, lock it, mark it **live**
-  (automation steps aside for a booked show) or disable it.
+- _Playlists_: add/remove/reorder tracks; set weight and rotation; create extra playlists. The
+  list shows each playlist's track count and play time.
+- _Schedule_: the 24 h grid. Per hour you can play from another playlist, lock it, mark it
+  **live** (automation steps aside for a booked show) or disable it.
 - _Schedule → Template_: separation rules (same track 4 h, same artist 1 h by default), hour
   length window, overrun tolerance, news length reserve.
 - The generator builds plans automatically: hour 0 of tomorrow at 23:00, the rest at 00:05, and
   whenever an upcoming hour lacks a plan. **Generate** (with _dry run_ preview) rebuilds on
   demand; the on-air hour and past hours are never rewritten. _Runs_ shows what each run did.
-- **Fallback mode** draws from the decade playlists + General when hour playlists are thin.
 - **Christmas mode** (one switch): news stays locked at :00/:30 while every music block draws from
   the **Christmas** playlist — put tracks in the `Christmas/` media folder (or the playlist in the
   admin UI) and future hours are rebuilt on the next generate run. Until the playlist has music it
-  falls back to General (and raises an alert), so nothing ever goes silent. Fallback and Christmas
-  mode are mutually exclusive: enabling one switches the other off.
+  falls back to General (and raises an alert), so nothing ever goes silent. Per-hour playlist
+  overrides are ignored while it is on. Switching it off returns to the decades + General.
 - **Boundary log**: how each :00/:30 news join went (cut, let finish, early/late news) and by how
   much. The tolerance is _Settings → Audio → Boundary tolerance_ (default 45 s).
 

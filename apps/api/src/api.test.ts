@@ -742,14 +742,12 @@ describe("schedule changes announce plans:changed (S4)", () => {
       ).toBe(true);
       await as(operator, "PATCH", "/api/schedule/15", { override: null });
 
-      // An unknown override playlist is refused before the slot is touched.
-      const before = ctx.repos.schedule.slots().find((s) => s.hour === 16)?.enabled;
+      // An unknown override playlist is refused and nothing is stored.
       const bad = await as(operator, "PATCH", "/api/schedule/16", {
-        slotEnabled: !before,
         override: { playlistName: "No Such Playlist" },
       });
       expect(bad.statusCode).toBe(404);
-      expect(ctx.repos.schedule.slots().find((s) => s.hour === 16)?.enabled).toBe(before);
+      expect(ctx.generator.overrideFor("2030-01-02", 16).playlistName).toBeUndefined();
     } finally {
       off();
     }

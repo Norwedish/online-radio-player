@@ -2,7 +2,7 @@
  * Library scanner (M2.1/M2.3): walks the media root and enabled NAS mounts,
  * probes new or changed files, hashes them for duplicate detection, caches
  * artwork, adds files to the playlist named after any folder on their path
- * (`General/…`, `Nieuws/…`, `[PM] 07:00/…`), and marks vanished files missing.
+ * (`General/…`, `Nieuws/…`, `80s/…`), and marks vanished files missing.
  */
 import { createHash } from "node:crypto";
 import { createReadStream, existsSync, statSync } from "node:fs";

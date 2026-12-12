@@ -125,7 +125,7 @@ process.env.PLAYOUT_LIVE_PORT = String(livePort);
 
 log(`data dir ${dir}`);
 const root = config.media.root;
-// 48 tracks from 24 artists in General: every [PM] hour falls back to General when its own playlist is empty.
+// 48 tracks from 24 artists in General: every hour draws from the decades + General.
 const TRACKS = Number(process.env.DEMO_TRACKS ?? 48);
 for (let i = 0; i < TRACKS; i += 1) {
   const artist = `${ARTISTS[i % ARTISTS.length]}${i >= 24 ? "" : ""}${i % 24 >= 12 ? " Trio" : ""}`;

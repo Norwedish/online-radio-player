@@ -60,7 +60,7 @@ What it does (each step is skipped if already done): preflight (OS, CPU, RAM, po
 (FFmpeg, Icecast 2, nginx, SQLite, Certbot) → Node.js 22 + pnpm → `radio` system user and
 `/srv/radio/*` → code synced to `/srv/radio/app`, built → secrets in `/etc/radio/secrets.env`
 (random passwords) → `/etc/radio/station.json` → media link and emergency loop → Stereo Tool library for this CPU
-extracted to `/opt/stereotool` and test-loaded (version, latency, licence) → DB migrate + seed (24 hour playlists and slots) and
+extracted to `/opt/stereotool` and test-loaded (version, latency, licence) → DB migrate + seed (default playlists) and
 the first admin → Icecast config → systemd units → nginx site with security headers → start →
 Let's Encrypt (unless `--skip-certbot`) → smoke test.
 

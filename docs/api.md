@@ -243,20 +243,19 @@ direct monitor reads PCM from `/ws/live/monitor` (the mix before Stereo Tool) or
 
 ### Schedule and plans
 
-| Method | Path                                | Permission        | Purpose                                        |
-| ------ | ----------------------------------- | ----------------- | ---------------------------------------------- |
-| GET    | `/api/schedule`                     | `schedule:view`   | 24h grid + overrides + plan status             |
-| PATCH  | `/api/schedule/:hour`               | `schedule:manage` | Update hour override/lock/live or its playlist |
-| POST   | `/api/schedule/fallback-mode`       | `schedule:manage` | Toggle fallback (decades + news) mode          |
+| Method | Path                                | Permission        | Purpose                                                |
+| ------ | ----------------------------------- | ----------------- | ------------------------------------------------------ |
+| GET    | `/api/schedule`                     | `schedule:view`   | 24h grid + overrides + plan status                     |
+| PATCH  | `/api/schedule/:hour`               | `schedule:manage` | Update hour override/lock/live or its playlist         |
 | POST   | `/api/schedule/christmas-mode`      | `schedule:manage` | Toggle Christmas news mode (news + Christmas playlist) |
-| POST   | `/api/schedule/generate`            | `schedule:manage` | Generate plans (or dry-run preview)            |
-| GET    | `/api/schedule/template`            | `schedule:view`   | Hour template + generator settings             |
-| PATCH  | `/api/schedule/template`            | `schedule:manage` | Update hour template / generator settings      |
-| GET    | `/api/schedule/runs`                | `schedule:view`   | Generator runs                                 |
-| GET    | `/api/schedule/boundary-log`        | `schedule:view`   | Boundary decisions (default: last 24 h)        |
-| GET    | `/api/plans`                        | `schedule:view`   | Plans for a date                               |
-| GET    | `/api/plans/:date/:hour`            | `schedule:view`   | One hour plan with items                       |
-| POST   | `/api/plans/:date/:hour/regenerate` | `schedule:manage` | Regenerate one hour                            |
+| POST   | `/api/schedule/generate`            | `schedule:manage` | Generate plans (or dry-run preview)                    |
+| GET    | `/api/schedule/template`            | `schedule:view`   | Hour template + generator settings                     |
+| PATCH  | `/api/schedule/template`            | `schedule:manage` | Update hour template / generator settings              |
+| GET    | `/api/schedule/runs`                | `schedule:view`   | Generator runs                                         |
+| GET    | `/api/schedule/boundary-log`        | `schedule:view`   | Boundary decisions (default: last 24 h)                |
+| GET    | `/api/plans`                        | `schedule:view`   | Plans for a date                                       |
+| GET    | `/api/plans/:date/:hour`            | `schedule:view`   | One hour plan with items                               |
+| POST   | `/api/plans/:date/:hour/regenerate` | `schedule:manage` | Regenerate one hour                                    |
 
 ### Requests, alerts, stats, settings, backups
 

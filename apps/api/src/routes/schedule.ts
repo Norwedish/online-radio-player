@@ -26,11 +26,9 @@ export async function scheduleRoutes(app: FastifyInstance, ctx: AppContext): Pro
       const q = parse(z.object({ date: dateParam.optional() }), req.query);
       const now = stationNow(generator.tz);
       const date = q.date ?? now.date;
-      const slots = repos.schedule.slots();
       const plans = new Map(repos.schedule.plansForDate(date).map((p) => [p.hour, p]));
       const overrides = generator.overrides();
       const hours = Array.from({ length: 24 }, (_, hour) => {
-        const slot = slots.find((s) => s.hour === hour);
         const plan = plans.get(hour);
         const override = {
           ...(overrides[String(hour)] ?? {}),
@@ -38,15 +36,10 @@ export async function scheduleRoutes(app: FastifyInstance, ctx: AppContext): Pro
         };
         return {
           hour,
-          slot: slot
-            ? {
-                id: slot.id,
-                playlistId: slot.playlist_id,
-                playlistName: slot.playlist_name,
-                enabled: slot.enabled,
-                days: slot.days,
-              }
-            : null,
+          /** Where this hour's music comes from, as shown in the grid. */
+          source: generator.christmasMode()
+            ? "Christmas"
+            : (override.playlistName ?? "Decades + General"),
           override,
           plan: plan
             ? {
@@ -63,7 +56,6 @@ export async function scheduleRoutes(app: FastifyInstance, ctx: AppContext): Pro
       return {
         date,
         timezone: generator.tz,
-        fallbackMode: generator.fallbackMode(),
         christmasMode: generator.christmasMode(),
         now,
         hours,
@@ -75,7 +67,7 @@ export async function scheduleRoutes(app: FastifyInstance, ctx: AppContext): Pro
     "/api/schedule/:hour",
     {
       preHandler: guard("schedule:manage"),
-      config: { summary: "Update hour override/lock/live or its playlist", tags: ["schedule"] },
+      config: { summary: "Update hour override/lock/live", tags: ["schedule"] },
     },
     async (req) => {
       const { hour } = parse(
@@ -86,24 +78,11 @@ export async function scheduleRoutes(app: FastifyInstance, ctx: AppContext): Pro
         z.object({
           override: hourOverrideSchema.nullable().optional(),
           date: dateParam.optional(),
-          playlistId: z.number().int().optional(),
-          slotEnabled: z.boolean().optional(),
         }),
         req.body,
       );
-      // Validate everything before writing anything, so a bad override never leaves a half-applied slot.
       if (body.override?.playlistName && !repos.playlists.getByName(body.override.playlistName))
         throw notFound(`playlist ${body.override.playlistName}`);
-      if (body.playlistId !== undefined || body.slotEnabled !== undefined) {
-        const slot = repos.schedule.slots().find((s) => s.hour === hour);
-        if (!slot) throw notFound("schedule slot");
-        if (body.playlistId !== undefined && !repos.playlists.get(body.playlistId))
-          throw notFound("playlist");
-        repos.schedule.updateSlot(slot.id, {
-          ...(body.playlistId !== undefined ? { playlist_id: body.playlistId } : {}),
-          ...(body.slotEnabled !== undefined ? { enabled: body.slotEnabled } : {}),
-        });
-      }
       if (body.override !== undefined) generator.setOverride(hour, body.override, body.date);
       audit(ctx, req, "schedule.update", "schedule_slot", hour, body);
       const date = body.date ?? stationNow(generator.tz).date;
@@ -118,37 +97,13 @@ export async function scheduleRoutes(app: FastifyInstance, ctx: AppContext): Pro
   );
 
   app.post(
-    "/api/schedule/fallback-mode",
-    {
-      preHandler: guard("schedule:manage"),
-      config: { summary: "Toggle fallback (decades + news) mode", tags: ["schedule"] },
-    },
-    async (req) => {
-      const body = parse(
-        z.object({ enabled: z.boolean(), regenerate: z.boolean().default(true) }),
-        req.body,
-      );
-      generator.setFallbackMode(body.enabled);
-      audit(ctx, req, "schedule.fallback_mode", null, null, body);
-      const result = body.regenerate ? generator.generate({ runType: "fallback-toggle" }) : null;
-      // S4: the grid shows the mode, so announce it even when no hour was regenerated.
-      if (!result?.plans.some((p) => !p.skipped))
-        ctx.bus.publish("playout", "plans:changed", {
-          date: stationNow(generator.tz).date,
-          hours: [],
-        });
-      return {
-        fallbackMode: body.enabled,
-        regenerated: result?.plans.filter((p) => !p.skipped).length ?? 0,
-      };
-    },
-  );
-
-  app.post(
     "/api/schedule/christmas-mode",
     {
       preHandler: guard("schedule:manage"),
-      config: { summary: "Toggle Christmas news mode (news + Christmas playlist)", tags: ["schedule"] },
+      config: {
+        summary: "Toggle Christmas news mode (news + Christmas playlist)",
+        tags: ["schedule"],
+      },
     },
     async (req) => {
       const body = parse(
@@ -166,7 +121,6 @@ export async function scheduleRoutes(app: FastifyInstance, ctx: AppContext): Pro
         });
       return {
         christmasMode: body.enabled,
-        fallbackMode: generator.fallbackMode(),
         regenerated: result?.plans.filter((p) => !p.skipped).length ?? 0,
       };
     },
@@ -230,8 +184,10 @@ export async function scheduleRoutes(app: FastifyInstance, ctx: AppContext): Pro
         repos.schedule.setSetting(SCHEDULE_KEYS.templateBase, sorted);
       }
       if (body.settings) {
-        const { fallback_mode: _f, ...rest } = body.settings;
-        repos.schedule.setSetting(SCHEDULE_KEYS.generator, { ...generator.settings(), ...rest });
+        repos.schedule.setSetting(SCHEDULE_KEYS.generator, {
+          ...generator.settings(),
+          ...body.settings,
+        });
       }
       audit(ctx, req, "schedule.template", null, null, body);
       return { template: generator.template(), settings: generator.settings() };

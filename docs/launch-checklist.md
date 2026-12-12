@@ -23,7 +23,7 @@ https://<domain>/stream/admin/` returns 404.
       voice-overs (unlicensed marker); CPU with the real preset recorded in ADR 0002.
 - [ ] **Media scan** — library linked/copied; _Media library → Scan library_ finished with few or
       no errors; loudness backfill done (`pnpm media:scan --analyze` or wait for the background
-      job); each `[PM] HH:00` playlist, `General`, `Jingles` and `Nieuws` has content.
+      job); the decade playlists, `General`, `Jingles` and `Nieuws` have content.
 - [ ] **News files** — the hourly and half-hourly news files exist at the paths in the generator
       settings and play (preview in _Media_).
 - [ ] **First 24 h plans** — _Schedule → Generate_ for today and tomorrow; no `generator_gap`

@@ -1,7 +1,7 @@
 /**
  * Generator service (PLAN M3.4–M3.7): resolves station time, applies guards,
- * builds candidate pools from the hour playlist (or decades + General in
- * fallback mode, or the Christmas playlist in christmas news mode), seeds
+ * builds candidate pools from the decades + General (or the Christmas playlist
+ * in christmas news mode, or an hour's playlist override), seeds
  * separation from recent plans and airplay, persists plans, and logs
  * `generator_runs`. Also hosts the 23:00 / 00:05 triggers, the 5-minute news
  * reprocess and the 5-minute integrity check.
@@ -11,7 +11,6 @@ import {
   generateHour,
   generationGuard,
   hourStartMs,
-  isoWeekday,
   minuteOfDay,
   parseHHMM,
   SeparationTracker,
@@ -29,7 +28,6 @@ import {
   JINGLES_PLAYLIST,
   SCHEDULE_KEYS,
   generatorSettingsSchema,
-  hourPlaylistName,
   templateOverridesSchema,
   type GeneratorSettings,
   type RuntimeConfig,
@@ -90,23 +88,12 @@ export class GeneratorService {
       {},
     );
     const parsed = generatorSettingsSchema.safeParse({ ...GENERATOR_SETTINGS_DEFAULTS, ...stored });
-    const s = parsed.success ? parsed.data : GENERATOR_SETTINGS_DEFAULTS;
-    return { ...s, fallback_mode: this.fallbackMode() };
-  }
-
-  fallbackMode(): boolean {
-    return this.repos.schedule.getSetting<boolean>(SCHEDULE_KEYS.fallbackMode, false);
-  }
-
-  setFallbackMode(enabled: boolean): void {
-    this.repos.schedule.setSetting(SCHEDULE_KEYS.fallbackMode, enabled);
-    if (enabled) this.repos.schedule.setSetting(SCHEDULE_KEYS.christmasMode, false);
+    return parsed.success ? parsed.data : GENERATOR_SETTINGS_DEFAULTS;
   }
 
   /**
    * Christmas news mode: news stays locked at :00/:30 while every music block
-   * draws from the Christmas playlist instead of the hourly playlists.
-   * Mutually exclusive with fallback mode.
+   * draws from the Christmas playlist instead of the decades + General.
    */
   christmasMode(): boolean {
     return this.repos.schedule.getSetting<boolean>(SCHEDULE_KEYS.christmasMode, false);
@@ -114,13 +101,21 @@ export class GeneratorService {
 
   setChristmasMode(enabled: boolean): void {
     this.repos.schedule.setSetting(SCHEDULE_KEYS.christmasMode, enabled);
-    if (enabled) this.repos.schedule.setSetting(SCHEDULE_KEYS.fallbackMode, false);
   }
 
   /** The program mode recorded on runs and plan snapshots. */
-  programMode(): "normal" | "fallback" | "christmas_news" {
-    if (this.christmasMode()) return "christmas_news";
-    return this.fallbackMode() ? "fallback" : "normal";
+  programMode(): "normal" | "christmas_news" {
+    return this.christmasMode() ? "christmas_news" : "normal";
+  }
+
+  /**
+   * Playlists an hour's music comes from: Christmas in christmas mode, else the
+   * hour's "play from another playlist" override, else the decades + General.
+   */
+  musicPlaylists(date: string, hour: number): string[] {
+    if (this.christmasMode()) return [CHRISTMAS_PLAYLIST];
+    const override = this.overrideFor(date, hour).playlistName;
+    return override ? [override] : [...DECADE_PLAYLISTS, GENERAL_PLAYLIST];
   }
 
   template(): TemplateBlock[] {
@@ -186,7 +181,7 @@ export class GeneratorService {
     };
   }
 
-  /** Candidate pool for one hour (M3.3 + fallback mode). */
+  /** Candidate pool for one hour (M3.3). */
   pool(
     date: string,
     hour: number,
@@ -201,15 +196,7 @@ export class GeneratorService {
     const override = this.overrideFor(date, hour);
     const playlists = this.repos.playlists.list();
     const byName = new Map(playlists.map((p) => [p.name, p]));
-    let names: string[];
-    if (this.christmasMode()) names = [CHRISTMAS_PLAYLIST];
-    else if (settings.fallback_mode) names = [...DECADE_PLAYLISTS, GENERAL_PLAYLIST];
-    else {
-      const slot = this.repos.schedule.slotFor(date, hour, isoWeekday(date));
-      names = [
-        override.playlistName ?? slot?.playlist_name ?? hourPlaylistName(hour, settings.prefix),
-      ];
-    }
+    const names = this.musicPlaylists(date, hour);
     const ids = names
       .map((n) => byName.get(n))
       .filter((p) => p && p.enabled)
@@ -233,9 +220,9 @@ export class GeneratorService {
         plays,
       ),
     );
-    // Empty hour playlist → fall back to General so the station never runs dry.
+    // Empty source → fall back to General so the station never runs dry.
     let source = names;
-    if (music.length === 0 && !settings.fallback_mode) {
+    if (music.length === 0 && !names.includes(GENERAL_PLAYLIST)) {
       const general = byName.get(GENERAL_PLAYLIST);
       if (general) {
         music.push(
@@ -486,26 +473,13 @@ export class GeneratorService {
   }
 
   /**
-   * Integrity check (M3.6): 24 slots exist; every future hour in the next 24 h
-   * has a plan (missing ones are generated) — raises `generator_gap` otherwise.
+   * Integrity check (M3.6): every future hour in the next 24 h has a plan
+   * (missing ones are generated) — raises `generator_gap` otherwise.
    */
-  integrityCheck(nowMs = Date.now()): { slots: number; missing: string[]; generated: string[] } {
+  integrityCheck(nowMs = Date.now()): { missing: string[]; generated: string[] } {
     const tz = this.tz;
-    const slots = new Set(
-      this.repos.schedule
-        .slots()
-        .filter((s) => s.enabled)
-        .map((s) => s.hour),
-    );
     const missing: string[] = [];
     const generated: string[] = [];
-    if (slots.size < 24) {
-      this.alert({
-        type: "schedule_slots",
-        severity: "warning",
-        message: `Only ${slots.size}/24 hourly schedule slots are enabled`,
-      });
-    }
     const now = stationNow(tz, nowMs);
     const targets: { date: string; hour: number }[] = [];
     for (let i = 0; i <= 24; i += 1) {
@@ -537,7 +511,7 @@ export class GeneratorService {
     } else {
       this.repos.alerts.resolveType("generator_gap");
     }
-    return { slots: slots.size, missing, generated };
+    return { missing, generated };
   }
 
   /**

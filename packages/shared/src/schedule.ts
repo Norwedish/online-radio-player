@@ -61,6 +61,7 @@ export const generatorSettingsSchema = z
     locale: z.string().default("en"),
     disable_fallback_playlists: z.boolean().default(true),
     auto_disable_legacy_news: z.boolean().default(true),
+    // Unused since decades + General became the default; kept so stored settings still parse (strict).
     fallback_mode: z.boolean().default(false),
     overrun_allowed_seconds: z.number().int().gte(0).default(90),
     tail_window_seconds: z.number().int().gte(0).default(300),
@@ -77,27 +78,18 @@ export const SCHEDULE_KEYS = {
   generator: "generator",
   templateBase: "template.base",
   templateOverrides: "template.overrides",
-  fallbackMode: "fallback_mode",
   christmasMode: "christmas_mode",
 } as const;
 
-/** Playlist naming conventions kept from playlist_maker. */
+/** Legacy playlist_maker hour playlists ("[PM] 07:00"); the seed removes them when empty. */
 export function hourPlaylistName(hour: number, prefix = "[PM]"): string {
   return `${prefix} ${String(hour).padStart(2, "0")}:00`;
 }
 
-export const DECADE_PLAYLISTS = [
-  "00s",
-  "10s",
-  "20s",
-  "30s",
-  "40s",
-  "50s",
-  "60s",
-  "70s",
-  "80s",
-  "90s",
-];
+/** Default music source (with General) outside christmas mode. */
+export const DECADE_PLAYLISTS = ["00s", "10s", "20s", "70s", "80s", "90s"];
+/** Former decade playlists; the seed removes them when empty. */
+export const RETIRED_DECADE_PLAYLISTS = ["30s", "40s", "50s", "60s"];
 export const GENERAL_PLAYLIST = "General";
 export const NEWS_PLAYLIST = "Nieuws";
 export const JINGLES_PLAYLIST = "Jingles";

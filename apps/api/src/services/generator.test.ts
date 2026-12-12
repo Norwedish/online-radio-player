@@ -37,7 +37,7 @@ beforeEach(async () => {
   env = await createTestEnv();
   alerts = [];
   service = new GeneratorService(env.repos, env.config, (a) => alerts.push(a));
-  for (let h = 0; h < 24; h += 1) addMedia(60, hourPlaylistName(h), `pm${h}`);
+  addMedia(120, "70s", "seventies");
   addMedia(120, "80s", "eighties");
   addMedia(80, "General", "general");
   for (const [rel, d] of [
@@ -61,16 +61,22 @@ const at = (date: string, hour: number, minute = 0) =>
   hourStartMs(date, hour, TZ)! + minute * 60_000;
 
 describe("GeneratorService (M3.4–M3.7)", () => {
-  it("generates a full day of 24 plans from the hour playlists and reloads them identically", () => {
+  it("generates a full day of 24 plans from the decades + General and reloads them identically", () => {
     const r = service.generate({ date: "2030-05-02", nowMs: at("2030-05-01", 12) });
     expect(r.plans.filter((p) => !p.skipped)).toHaveLength(24);
     const plan = env.repos.schedule.plan("2030-05-02", 7)!;
     const items = env.repos.schedule.items(plan.id);
     const preview = r.plans.find((p) => p.hour === 7)!;
     expect(items.map((i) => i.media_id)).toEqual(preview.items.map((i) => i.mediaId));
-    // Music in hour 7 comes from [PM] 07:00.
-    const pm7 = env.repos.playlists.getByName(hourPlaylistName(7))!.id;
-    expect(items.filter((i) => i.kind === "music").every((i) => i.playlist_id === pm7)).toBe(true);
+    const allowed = new Set(
+      [...DECADE_PLAYLISTS, "General"].map((n) => env.repos.playlists.getByName(n)!.id),
+    );
+    const music = items.filter((i) => i.kind === "music");
+    expect(music.every((i) => allowed.has(i.playlist_id!))).toBe(true);
+    // Both the decades and General feed the hour.
+    expect(new Set(music.map((i) => i.playlist_id)).size).toBeGreaterThan(1);
+    // The retired [PM] hour playlists are gone.
+    expect(env.repos.playlists.getByName(hourPlaylistName(7))).toBeUndefined();
     expect(items.filter((i) => i.kind === "news").map((i) => i.start_seconds)).toEqual([0, 1800]);
     expect(env.repos.schedule.runs(1)[0]).toMatchObject({ run_type: "manual", status: "ok" });
   });
@@ -128,18 +134,15 @@ describe("GeneratorService (M3.4–M3.7)", () => {
       .find((i) => i.kind === "music" && i.media_id !== null)!;
     // Make the on-air track overwhelmingly likely to be picked again, but keep
     // enough other tracks so a blocked pick never has to relax the rule.
-    for (const hour of [15, 16, 17]) {
-      const playlist = env.repos.playlists.getByName(hourPlaylistName(hour))!;
-      const others = env.repos.playlists
-        .items(playlist.id)
-        .filter((i) => i.media_id !== track.media_id)
-        .slice(0, 40)
-        .map((i) => ({ mediaId: i.media_id }));
-      env.repos.playlists.replaceItems(playlist.id, [
-        { mediaId: track.media_id!, weight: 100_000 },
-        ...others,
-      ]);
-    }
+    const playlistId = track.playlist_id!;
+    const others = env.repos.playlists
+      .items(playlistId)
+      .filter((i) => i.media_id !== track.media_id)
+      .map((i) => ({ mediaId: i.media_id }));
+    env.repos.playlists.replaceItems(playlistId, [
+      { mediaId: track.media_id!, weight: 100_000 },
+      ...others,
+    ]);
     // A full rest-of-day run at 14:10 skips the on-air hour. Its tracks must still
     // count as scheduled, so the next hours may not repeat them within four hours.
     const r = service.generate({ date, nowMs: at(date, 14, 10) });
@@ -198,12 +201,7 @@ describe("GeneratorService (M3.4–M3.7)", () => {
     );
     env.repos.playlists.update(seventies.id, { weight: 3 });
     env.repos.playlists.update(nineties.id, { weight: 1 });
-    const pool = service.pool(
-      "2030-05-02",
-      3,
-      { ...service.settings(), fallback_mode: true },
-      new Map(),
-    );
+    const pool = service.pool("2030-05-02", 3, service.settings(), new Map());
     const share = (id: number) =>
       pool.music.filter((c) => c.playlistId === id).reduce((s, c) => s + c.weight, 0);
     // 2 songs at weight 3 vs 6 songs at weight 1: the 70s get 3× the picks, not 1/3.
@@ -212,23 +210,6 @@ describe("GeneratorService (M3.4–M3.7)", () => {
     env.repos.playlists.update(nineties.id, { weight: nineties.weight });
     env.repos.playlists.replaceItems(seventies.id, before70);
     env.repos.playlists.replaceItems(nineties.id, before90);
-  });
-
-  it("fallback mode draws from decades + General", () => {
-    service.setFallbackMode(true);
-    const r = service.generate({ date: "2030-05-02", hours: [3], nowMs: at("2030-05-01", 12) });
-    const allowed = new Set(
-      [...DECADE_PLAYLISTS, "General"].map((n) => env.repos.playlists.getByName(n)!.id),
-    );
-    expect(
-      r.plans[0]!.items.filter((i) => i.kind === "music").every((i) => allowed.has(i.playlistId!)),
-    ).toBe(true);
-    service.setFallbackMode(false);
-    const n = service.generate({ date: "2030-05-02", hours: [3], nowMs: at("2030-05-01", 12) });
-    const pm3 = env.repos.playlists.getByName(hourPlaylistName(3))!.id;
-    expect(
-      n.plans[0]!.items.filter((i) => i.kind === "music").every((i) => i.playlistId === pm3),
-    ).toBe(true);
   });
 
   it("christmas mode keeps news at :00/:30 and takes music from the Christmas playlist", () => {
@@ -256,16 +237,15 @@ describe("GeneratorService (M3.4–M3.7)", () => {
     service.setChristmasMode(false);
   });
 
-  it("christmas and fallback mode are mutually exclusive", () => {
+  it("christmas mode on/off switches the program mode and ignores hour playlist overrides", () => {
+    service.setOverride(3, { playlistName: "80s" });
     service.setChristmasMode(true);
-    service.setFallbackMode(true);
-    expect(service.christmasMode()).toBe(false);
-    service.setChristmasMode(true);
-    expect(service.fallbackMode()).toBe(false);
     expect(service.programMode()).toBe("christmas_news");
-    service.setFallbackMode(false);
+    expect(service.musicPlaylists("2030-05-02", 3)).toEqual(["Christmas"]);
     service.setChristmasMode(false);
     expect(service.programMode()).toBe("normal");
+    expect(service.musicPlaylists("2030-05-02", 3)).toEqual(["80s"]);
+    expect(service.musicPlaylists("2030-05-02", 4)).toEqual([...DECADE_PLAYLISTS, "General"]);
   });
 });
 
