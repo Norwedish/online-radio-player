@@ -147,6 +147,8 @@ export interface PlaylistRow {
   created_at: string;
   updated_at: string;
   item_count?: number;
+  /** Play time of the playable (status ok) tracks, in seconds. */
+  total_seconds?: number;
 }
 
 export interface PlaylistItemRow {

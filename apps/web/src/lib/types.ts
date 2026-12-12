@@ -270,6 +270,8 @@ export interface Playlist {
   enabled: boolean;
   sort_order: number;
   item_count?: number;
+  /** Play time of the playable tracks, in seconds. */
+  total_seconds?: number;
 }
 
 export interface Alert {

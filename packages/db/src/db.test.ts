@@ -138,6 +138,19 @@ describe("repositories (M1.4)", () => {
     expect(repos.media.duplicateGroups().some((g) => g.kind === "hash")).toBe(true);
   });
 
+  it("lists playlists with the play time of their playable tracks", () => {
+    const repos = createRepositories(db);
+    const pl = repos.playlists.create({ name: "Xmas", role: "music" });
+    const a = repos.media.upsert({ path: "/m/a.mp3", title: "A", duration: 200 }).row;
+    const b = repos.media.upsert({ path: "/m/b.mp3", title: "B", duration: 100 }).row;
+    const c = repos.media.upsert({ path: "/m/c.mp3", title: "C", duration: 50 }).row;
+    repos.playlists.addItems(pl.id, [a.id, b.id, c.id]);
+    repos.media.setStatus([c.id], "disabled");
+    const row = repos.playlists.list().find((p) => p.id === pl.id)!;
+    expect(row.item_count).toBe(3);
+    expect(row.total_seconds).toBe(300);
+  });
+
   it("uses parameterized queries (no injection through search)", () => {
     const repos = createRepositories(db);
     repos.media.upsert({ path: "/m/x.mp3", title: "x" });

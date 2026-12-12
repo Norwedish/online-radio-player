@@ -75,6 +75,7 @@ export default function Playlists() {
     void qc.invalidateQueries({ queryKey: ["playlist", selected] });
   };
   const items = detail.data?.items ?? [];
+  const playable = items.filter((i) => i.media.status === "ok").length;
   const reorder = async (from: number, to: number) => {
     const ids = items.map((i) => i.media_id);
     const [m] = ids.splice(from, 1);
@@ -133,8 +134,11 @@ export default function Playlists() {
                       )}
                     >
                       <span className="flex-1 truncate">{p.name}</span>
-                      <span className="font-display text-xs tnum text-faint">
-                        {p.item_count ?? 0}
+                      <span
+                        className="font-display text-xs tnum text-faint"
+                        title={`${p.item_count ?? 0} tracks · ${mmss(p.total_seconds ?? 0)} play time`}
+                      >
+                        {p.item_count ?? 0} · {mmss(p.total_seconds ?? 0)}
                       </span>
                     </button>
                   </li>
@@ -200,7 +204,14 @@ export default function Playlists() {
             >
               <p className="border-b border-line px-4 py-2 text-sm text-muted">
                 <Badge>{detail.data.playlist.role}</Badge> {items.length} tracks ·{" "}
-                {mmss(items.reduce((n, i) => n + (i.media.duration ?? 0), 0))} total
+                {mmss(
+                  items.reduce(
+                    (n, i) => n + (i.media.status === "ok" ? (i.media.duration ?? 0) : 0),
+                    0,
+                  ),
+                )}{" "}
+                play time
+                {playable < items.length ? ` (${items.length - playable} not playable)` : ""}
               </p>
               {items.length === 0 ? (
                 <div className="p-4">

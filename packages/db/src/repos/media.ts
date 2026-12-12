@@ -493,6 +493,7 @@ function mapPlaylist(row: Raw | undefined): PlaylistRow | undefined {
     is_jingle: bool(row.is_jingle),
     enabled: bool(row.enabled),
     ...(row.item_count !== undefined ? { item_count: Number(row.item_count) } : {}),
+    ...(row.total_seconds !== undefined ? { total_seconds: Number(row.total_seconds) } : {}),
   };
 }
 
@@ -505,7 +506,9 @@ export class PlaylistRepository {
   list(): PlaylistRow[] {
     return this.db
       .prepare(
-        `SELECT p.*, (SELECT COUNT(*) FROM playlist_items i WHERE i.playlist_id = p.id) AS item_count
+        `SELECT p.*, (SELECT COUNT(*) FROM playlist_items i WHERE i.playlist_id = p.id) AS item_count,
+           (SELECT COALESCE(SUM(m.duration), 0) FROM playlist_items i JOIN media m ON m.id = i.media_id
+            WHERE i.playlist_id = p.id AND m.status = 'ok') AS total_seconds
          FROM playlists p WHERE p.station_id = ? ORDER BY p.sort_order, p.name`,
       )
       .all(this.stationId)
