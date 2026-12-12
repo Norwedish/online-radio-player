@@ -209,6 +209,25 @@ describe("PlayoutEngine controls (M4.4)", () => {
     t.engine.shutdown();
   });
 
+  it("skip fades the old track out over 4 s under the next one", async () => {
+    const t = setup({ startOffset: 120 });
+    t.source.hours.set(t.hourKey(B - 1), [
+      item(files.s20!, 20, { title: "One", plannedStart: t.t0 }),
+      item(files.s20!, 20, { title: "Two", plannedStart: t.t0 + 20_000 }),
+    ]);
+    t.engine.start();
+    await t.run(1);
+    t.engine.skip();
+    await t.run(2);
+    expect(t.started).toEqual(["One", "Two"]);
+    expect(t.mixer.decks.automation.size).toBe(2);
+    expect(t.ended).toHaveLength(0);
+    await t.run(2.5);
+    expect(t.mixer.decks.automation.size).toBe(1);
+    expect(t.ended.map((e) => e.title)).toEqual(["One"]);
+    t.engine.shutdown();
+  }, 30_000);
+
   it("queue move/remove guard locked items", async () => {
     const t = setup({ startOffset: 30 });
     t.source.hours.set(t.hourKey(B - 1), [
@@ -491,16 +510,20 @@ describe("crossfades (autocue)", () => {
     t.engine.shutdown();
   }, 30_000);
 
-  it("does not crossfade into a locked news block", async () => {
+  it("crossfades a song into the news at its cue point", async () => {
     const t = setup({ startOffset: 10 });
     t.source.hours.set(t.hourKey(B - 1), [
       item(files.s6!, 6, { title: "A", plannedStart: t.t0, fadeOut: 2 }),
     ]);
     t.source.hours.set(t.hourKey(B), [news()]);
     t.engine.start();
-    await t.run(4.15);
+    await t.run(3.7);
     expect(t.started).toEqual(["A"]);
-    expect(t.mixer.decks.automation.size).toBe(1);
+    // A reaches its crossfade point (2 s before its end): the news starts under its tail.
+    await t.run(0.6);
+    expect(t.started).toEqual(["A", "News 11"]);
+    expect(t.mixer.decks.automation.size).toBe(2);
+    expect(t.engine.boundaryLog[0]!.action).toBe("early_news");
     t.engine.shutdown();
   }, 30_000);
 });

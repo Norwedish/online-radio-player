@@ -38,8 +38,13 @@ describe("estimateQueueStarts", () => {
   it("does not crossfade into locked items or non-songs", () => {
     const current = item({ fadeOut: 2 });
     expect(
-      estimateQueueStarts([item({ locked: true }), item({ kind: "news" })], 100_000, current, 6),
+      estimateQueueStarts([item({ locked: true }), item({ kind: "jingle" })], 100_000, current, 6),
     ).toEqual([100_000, 280_000]);
+  });
+
+  it("crossfades a song into the news", () => {
+    expect(crossfadeOverlap(item(), item({ kind: "news", locked: true }), 6)).toBe(2);
+    expect(crossfadeOverlap(item({ kind: "jingle" }), item({ kind: "news" }), 6)).toBe(0);
   });
 
   it("crossfades a song after the news and a jingle", () => {

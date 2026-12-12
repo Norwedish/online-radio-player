@@ -17,6 +17,7 @@ import {
   envelopeLevel,
   Meter,
   nextHourBoundaryMs,
+  ON_TIME_MS,
   stationNow,
   type BoundaryDecision,
   type CrossfadeShape,
@@ -54,6 +55,8 @@ export interface EngineOptions {
   autoTick?: boolean;
   /** Longest overlap between two automation tracks (from the autocue setting). */
   maxCrossfadeSeconds?: number;
+  /** How long a skipped track fades out under the next one (setting). */
+  skipFadeSeconds?: number;
   /** Setting "Auto DJ in the decks" at start-up. */
   autoDecks?: boolean;
   /** Extra status providers (encoders, Stereo Tool) merged into the state. */
@@ -99,6 +102,8 @@ export class PlayoutEngine extends EventEmitter {
   silenceSeconds: number;
   /** Longest crossfade between automation tracks (seconds). */
   maxCrossfadeSeconds: number;
+  /** Fade-out of a skipped track (seconds). */
+  skipFadeSeconds: number;
   private readonly startedAt = Date.now();
 
   mode: PlayoutMode = "idle";
@@ -181,6 +186,7 @@ export class PlayoutEngine extends EventEmitter {
     this.silenceThresholdDb = opts.silenceThresholdDb;
     this.silenceSeconds = opts.silenceSeconds;
     this.maxCrossfadeSeconds = opts.maxCrossfadeSeconds ?? 6;
+    this.skipFadeSeconds = opts.skipFadeSeconds ?? 4;
     this.autoRecoverSeconds = opts.autoRecoverSeconds ?? 60;
     this.autoDecks = opts.autoDecks ?? false;
     this.studio = new Studio(this.mixer, {
@@ -419,25 +425,39 @@ export class PlayoutEngine extends EventEmitter {
    * and how fast this one fades depends on how loud the next intro is
    * (`crossfadeShape`). Songs that end abruptly have no fade region: the next
    * one starts the moment they end. A song can follow a song, the news or a
-   * jingle this way; news and jingles themselves still start on their own.
+   * jingle this way, and a song crossfades into the news when it is due next.
+   * Jingles still start on their own.
    */
   private crossfadeIfDue(decision: BoundaryDecision, locked: QueueItem | null): boolean {
     if (decision.action !== "continue") return false;
     const cur = this.current;
     const next = this.queue[0];
     if (!cur || !next) return false;
-    if (cur.deck.state !== "playing" || !canHandOver(cur.item) || !isSong(next)) return false;
-    if (next.locked) return false;
+    if (cur.deck.state !== "playing" || !canHandOver(cur.item)) return false;
     const cross = Math.min(cur.item.fadeOut, this.maxCrossfadeSeconds);
     if (cross < 0.3) return false;
     const remaining = cur.deck.remaining;
     if (!(remaining > 0) || remaining > cross) return false;
-    // Rule 4: no new song when the news is due within the tolerance after this one ends.
+    const now = this.now();
+    // Rules 1–4: the news is due within the tolerance after this song ends, so it goes
+    // on next anyway: crossfade into it instead of letting this song play out.
     if (
       locked?.plannedStart &&
-      locked.plannedStart - (this.now() + remaining * 1000) < this.toleranceSeconds * 1000
-    )
-      return false;
+      locked.plannedStart - (now + remaining * 1000) < this.toleranceSeconds * 1000
+    ) {
+      if (!isSong(cur.item)) return false;
+      const dev = now - locked.plannedStart;
+      const action = Math.abs(dev) <= ON_TIME_MS ? "none" : dev < 0 ? "early_news" : "late_news";
+      const shape = this.crossfadeShapeFor(cur, locked, Math.min(cross, remaining));
+      this.startLocked(
+        locked,
+        true,
+        { action, deviationMs: dev, details: { crossfade: true } },
+        { crossfade: true, shape },
+      );
+      return true;
+    }
+    if (!isSong(next) || next.locked) return false;
     const shape = this.crossfadeShapeFor(cur, next, Math.min(cross, remaining));
     this.queue.shift();
     this.startItem(next, 0, undefined, { crossfade: true, shape });
@@ -539,6 +559,7 @@ export class PlayoutEngine extends EventEmitter {
       deviationMs: number;
       details: Record<string, unknown>;
     },
+    opts: { crossfade?: boolean; shape?: CrossfadeShape | null } = {},
   ): void {
     const idx = this.queue.findIndex((q) => q.uid === item.uid);
     if (idx > 0 && skipUnlocked) {
@@ -550,7 +571,7 @@ export class PlayoutEngine extends EventEmitter {
     const i = this.queue.findIndex((q) => q.uid === item.uid);
     if (i >= 0) this.queue.splice(i, 1);
     this.logBoundary(item, log);
-    this.startItem(item);
+    this.startItem(item, 0, undefined, opts);
   }
 
   private logBoundary(
@@ -612,7 +633,11 @@ export class PlayoutEngine extends EventEmitter {
    * without one it plays its built-in fade-out (the last `fadeOut` seconds
    * before cue-out). It is logged and removed once silent or at its end.
    */
-  private retireAfterFade(old: Playing, shape: CrossfadeShape | null = null): void {
+  private retireAfterFade(
+    old: Playing,
+    shape: CrossfadeShape | null = null,
+    reason: "ended" | "skipped" = "ended",
+  ): void {
     const fadingOut = old.deck.fadingOut;
     this.tails.add(old.deck);
     let done = false;
@@ -627,7 +652,7 @@ export class PlayoutEngine extends EventEmitter {
       this.send("track_ended", {
         item: old.item,
         endedAt: new Date(this.now()).toISOString(),
-        reason: "ended",
+        reason,
         playedSeconds: old.deck.position,
       });
     };
@@ -916,10 +941,11 @@ export class PlayoutEngine extends EventEmitter {
       this.tick();
       return;
     }
-    const old = this.current;
-    this.fadeOut(old.deck, 100);
-    this.finishCurrent("cut");
+    // The skipped track fades out slowly while the next one starts at its cue-in.
     this.killTails();
+    const old = this.current;
+    this.current = null;
+    this.retireAfterFade(old, { hold: 0, fade: this.skipFadeSeconds }, "skipped");
     this.tick();
   }
 

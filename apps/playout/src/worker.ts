@@ -82,6 +82,7 @@ export class PlayoutWorker {
       silenceSeconds: s("audio.silenceSeconds", config.audio.silenceSeconds),
       emergencyFile: config.audio.emergencyFile,
       maxCrossfadeSeconds: s("audio.autocue.maxOverlap", 6),
+      skipFadeSeconds: s("audio.skipFadeSeconds", 4),
       autoDecks: s("studio.autoDjInDecks", false),
       log: this.log,
       alert: (a) => this.alert(a),
@@ -268,6 +269,7 @@ export class PlayoutWorker {
     );
     this.engine.silenceSeconds = s("audio.silenceSeconds", this.config.audio.silenceSeconds);
     this.engine.maxCrossfadeSeconds = s("audio.autocue.maxOverlap", 6);
+    this.engine.skipFadeSeconds = s("audio.skipFadeSeconds", 4);
     this.engine.setAutoDecks(s("studio.autoDjInDecks", false));
     this.mixer.duckDb = s("live.duckDb", this.config.scheduler.live.duckDb);
     this.mixer.setDuckTiming(

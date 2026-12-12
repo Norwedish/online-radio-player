@@ -73,6 +73,13 @@ export const SETTING_DEFINITIONS = {
     label: "Maximum crossfade (s)",
     default: 6,
   },
+  "audio.skipFadeSeconds": {
+    schema: z.number().gte(0.5).lte(15),
+    category: "audio",
+    worker: true,
+    label: "Skip fade-out (s)",
+    default: 4,
+  },
   "audio.autocue.sustainedEndings": {
     schema: z.boolean(),
     category: "audio",
@@ -221,6 +228,8 @@ export const SETTING_HELP: Record<SettingKey, string> = {
     "When the next song starts: the moment the outro has dropped this many dB below the track's average. −7 starts early (long, overlapping crossfades); −15 waits until the outro is quieter (shorter, tighter crossfades). Liquidsoap: cross_threshold.",
   "audio.autocue.maxOverlap":
     "The longest two songs may play over each other. A track with a longer fade-out is ended earlier instead. 0 turns crossfading off. Applied to playout immediately.",
+  "audio.skipFadeSeconds":
+    "How long a skipped track takes to fade out while the next one already starts at its cue-in. Also used when you jump to a track in the queue. Applied to playout immediately.",
   "audio.autocue.sustainedEndings":
     "Songs that end on a long held note or a slow fade are detected and allowed to ring out further before the next song starts, instead of being cut at the normal crossfade point. Liquidsoap: sustained_endings_enabled.",
   "studio.autoDjInDecks":

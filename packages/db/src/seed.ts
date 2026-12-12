@@ -52,6 +52,7 @@ export const DEFAULT_RUNTIME_SETTINGS: Record<string, unknown> = {
   "audio.autocue.cueOutThreshold": -42,
   "audio.autocue.crossThreshold": -7,
   "audio.autocue.maxOverlap": 6,
+  "audio.skipFadeSeconds": 4,
   "audio.autocue.sustainedEndings": true,
   "live.duckDb": -12,
   "live.duckAttackMs": 50,

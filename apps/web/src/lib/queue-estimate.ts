@@ -5,11 +5,13 @@ const HANDOVER_KINDS = new Set(["music", "request", "news", "jingle"]);
 
 /**
  * The engine's autocue crossfade: the next song starts before the current item
- * ends, by the current item's fade-out (capped by the setting). News, jingles
- * and locked items start on their own.
+ * ends, by the current item's fade-out (capped by the setting). A song also
+ * crossfades into the news; jingles and other locked items start on their own.
  */
 export function crossfadeOverlap(prev: QueueItem, next: QueueItem, maxOverlap: number): number {
-  if (next.locked || !SONG_KINDS.has(next.kind) || !HANDOVER_KINDS.has(prev.kind)) return 0;
+  const intoNews = next.kind === "news" && SONG_KINDS.has(prev.kind);
+  if (!intoNews && (next.locked || !SONG_KINDS.has(next.kind) || !HANDOVER_KINDS.has(prev.kind)))
+    return 0;
   const cross = Math.min(prev.fadeOut ?? 0, Math.max(0, maxOverlap), Math.max(0, prev.duration));
   return cross >= 0.3 ? cross : 0;
 }
