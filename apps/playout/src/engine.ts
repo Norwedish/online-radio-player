@@ -11,10 +11,7 @@ import { EventEmitter } from "node:events";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import {
-  crossfadeShape,
   decideBoundary,
-  decodeEnvelope,
-  envelopeLevel,
   Meter,
   nextHourBoundaryMs,
   ON_TIME_MS,
@@ -77,6 +74,8 @@ const isSong = (i: QueueItem) => i.kind === "music" || i.kind === "request";
 const canHandOver = (i: QueueItem) => isSong(i) || i.kind === "news" || i.kind === "jingle";
 /** Automation fade when the studio takes over, and player fade on hand-back. */
 const MANUAL_FADE_MS = 1000;
+/** Anti-click ramp at the cue-out of a track that plays out under the next one. */
+const END_DECLICK_SECONDS = 0.2;
 const HANDBACK_FADE_SECONDS = 2;
 /** Silence this long in manual mode hands the station back to automation. */
 const MANUAL_DEAD_AIR_SECONDS = 60;
@@ -422,8 +421,8 @@ export class PlayoutEngine extends EventEmitter {
    * Starts the next track when the current one reaches its detected crossfade
    * point (the moment the outro drops `crossThreshold` below the track's
    * loudness). Both decks then play together: the next starts at full level,
-   * and how fast this one fades depends on how loud the next intro is
-   * (`crossfadeShape`). Songs that end abruptly have no fade region: the next
+   * and this one plays on unfaded to its cue-out (its own natural ending).
+   * Songs that end abruptly have no fade region: the next
    * one starts the moment they end. A song can follow a song, the news or a
    * jingle this way, and a song crossfades into the news when it is due next.
    * Jingles still start on their own.
@@ -448,54 +447,18 @@ export class PlayoutEngine extends EventEmitter {
       if (!isSong(cur.item)) return false;
       const dev = now - locked.plannedStart;
       const action = Math.abs(dev) <= ON_TIME_MS ? "none" : dev < 0 ? "early_news" : "late_news";
-      const shape = this.crossfadeShapeFor(cur, locked, Math.min(cross, remaining));
       this.startLocked(
         locked,
         true,
         { action, deviationMs: dev, details: { crossfade: true } },
-        { crossfade: true, shape },
+        { crossfade: true },
       );
       return true;
     }
     if (!isSong(next) || next.locked) return false;
-    const shape = this.crossfadeShapeFor(cur, next, Math.min(cross, remaining));
     this.queue.shift();
-    this.startItem(next, 0, undefined, { crossfade: true, shape });
+    this.startItem(next, 0, undefined, { crossfade: true });
     return true;
-  }
-
-  /**
-   * Compares the loudness of the old track's tail with the next track's first 2 s,
-   * from the stored loudness envelopes. Null (keep the plain autocue fade) without them.
-   */
-  private crossfadeShapeFor(cur: Playing, next: QueueItem, overlap: number): CrossfadeShape | null {
-    try {
-      const a = cur.item.mediaId !== null ? this.source.media(cur.item.mediaId) : undefined;
-      const b = next.mediaId !== null ? this.source.media(next.mediaId) : undefined;
-      if (!a?.loudness_envelope || !b?.loudness_envelope) return null;
-      if (a.loudness_lufs === null || b.loudness_lufs === null) return null;
-      const crossAt = cur.item.cueIn + cur.deck.duration - overlap;
-      const tail = envelopeLevel(
-        decodeEnvelope(a.loudness_envelope),
-        a.loudness_lufs,
-        crossAt,
-        crossAt + Math.min(overlap, 2),
-      );
-      const intro = envelopeLevel(
-        decodeEnvelope(b.loudness_envelope),
-        b.loudness_lufs,
-        next.cueIn,
-        next.cueIn + 2,
-      );
-      const shape = crossfadeShape(overlap, tail, intro);
-      if (shape)
-        this.log(
-          `crossfade "${cur.item.title}" → "${next.title}": ${overlap.toFixed(1)} s overlap, tail ${tail} LU, intro ${intro} LU → old holds ${shape.hold.toFixed(1)} s, fades ${shape.fade.toFixed(1)} s`,
-        );
-      return shape;
-    } catch {
-      return null;
-    }
   }
 
   private apply(decision: BoundaryDecision, locked: QueueItem | null): void {
@@ -559,7 +522,7 @@ export class PlayoutEngine extends EventEmitter {
       deviationMs: number;
       details: Record<string, unknown>;
     },
-    opts: { crossfade?: boolean; shape?: CrossfadeShape | null } = {},
+    opts: { crossfade?: boolean } = {},
   ): void {
     const idx = this.queue.findIndex((q) => q.uid === item.uid);
     if (idx > 0 && skipUnlocked) {
@@ -628,10 +591,10 @@ export class PlayoutEngine extends EventEmitter {
   }
 
   /**
-   * Crossfade hand-over: the outgoing deck keeps playing while the next track
-   * starts. With a `shape` it holds its level, then fades out as planned;
-   * without one it plays its built-in fade-out (the last `fadeOut` seconds
-   * before cue-out). It is logged and removed once silent or at its end.
+   * Hand-over: the outgoing deck keeps playing while the next track starts.
+   * With a `shape` (skip) it holds its level, then fades out as planned;
+   * without one it plays to its end with whatever fade it has left. It is
+   * logged and removed once silent or at its end.
    */
   private retireAfterFade(
     old: Playing,
@@ -709,10 +672,17 @@ export class PlayoutEngine extends EventEmitter {
     item: QueueItem,
     offset = 0,
     bus: "automation" | "event" = this.eventState ? "event" : "automation",
-    opts: { crossfade?: boolean; shape?: CrossfadeShape | null } = {},
+    opts: { crossfade?: boolean } = {},
   ): void {
     if (this.current && !opts.crossfade) this.finishCurrent("replaced");
-    if (opts.crossfade && this.current) this.retireAfterFade(this.current, opts.shape ?? null);
+    if (opts.crossfade && this.current) {
+      // No fade: the old track plays on at full level to its cue-out. A short ramp
+      // only removes the click when cue-out lands on audible sound (shortened long endings).
+      this.current.deck.setFades({
+        fadeOut: Math.min(END_DECLICK_SECONDS, this.current.item.fadeOut),
+      });
+      this.retireAfterFade(this.current);
+    }
     item = this.freshen(item);
     // A preloaded deck with outdated cue points (file replaced in the last seconds) is discarded.
     if (

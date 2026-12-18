@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { encodeEnvelope, gainToDb } from "@radio/core";
+import { gainToDb } from "@radio/core";
 import type { MediaRow } from "@radio/db";
 import { LiveBus } from "./audio/live-bus.js";
 import { Mixer } from "./audio/mixer.js";
@@ -383,7 +383,7 @@ describe("crossfades (autocue)", () => {
     ]);
     t.engine.start();
     await t.run(4.15);
-    // A is 6 s long with a 2 s fade-out → B starts at 4 s, while A is still fading.
+    // A is 6 s long with a 2 s fade region → B starts at 4 s, while A still plays.
     expect(t.started).toEqual(["A", "B"]);
     expect(t.engine.current!.item.title).toBe("B");
     const startedAt = t.engine.current!.startedAt - t.t0;
@@ -391,7 +391,7 @@ describe("crossfades (autocue)", () => {
     expect(startedAt).toBeLessThan(4_300);
     expect(t.mixer.decks.automation.size).toBe(2);
     expect(t.ended).toEqual([]);
-    // The old track finishes its built-in fade and leaves the mixer on its own.
+    // The old track plays to its end and leaves the mixer on its own.
     await t.run(2.1);
     expect(t.mixer.decks.automation.size).toBe(1);
     expect(t.ended.map((e) => e.title)).toContain("A");
@@ -399,61 +399,22 @@ describe("crossfades (autocue)", () => {
     t.engine.shutdown();
   }, 30_000);
 
-  /** A library row with a loudness envelope: `level(t)` LUFS every 100 ms. */
-  const withEnvelope = (
-    t: ReturnType<typeof setup>,
-    mediaId: number,
-    seconds: number,
-    level: (s: number) => number,
-  ) => {
-    const frames = Array.from({ length: seconds * 10 }, (_, i) => ({
-      t: (i + 1) / 10,
-      m: level((i + 1) / 10),
-    }));
-    t.source.mediaRows.set(mediaId, {
-      id: mediaId,
-      loudness_lufs: -12,
-      loudness_envelope: encodeEnvelope(frames),
-    } as MediaRow);
-  };
-
-  it("loud intro: the old track fades out within 1 s and the next starts at full level", async () => {
+  it("the old track plays on unfaded to its cue-out; the next starts at full level", async () => {
     const t = setup({ startOffset: 10 });
     t.source.hours.set(t.hourKey(B - 1), [
-      item(files.s6!, 6, { title: "A", mediaId: 1, plannedStart: t.t0, fadeOut: 2 }),
-      item(files.s4!, 4, { title: "B", mediaId: 2, plannedStart: t.t0 + 6000, fadeIn: 1 }),
+      item(files.s6!, 6, { title: "A", plannedStart: t.t0, fadeOut: 2 }),
+      item(files.s4!, 4, { title: "B", plannedStart: t.t0 + 6000, fadeIn: 1 }),
     ]);
-    // A's tail (from 4 s) is 15 LU down; B opens at full loudness.
-    withEnvelope(t, 1, 6, (s) => (s <= 4 ? -12 : -27));
-    withEnvelope(t, 2, 4, () => -12);
     t.engine.start();
     await t.run(4.15);
     expect(t.started).toEqual(["A", "B"]);
-    expect(t.mixer.decks.automation.size).toBe(2);
-    // B's own 1 s fade-in is skipped: it is at full level straight away.
+    const a = [...t.mixer.decks.automation].find((d) => d !== t.engine.current!.deck)!;
     const b = t.engine.current!.deck;
-    await t.run(0.2);
-    expect(b.position).toBeLessThan(0.5);
-    expect(t.mixer.lastRmsDb).toBeGreaterThan(-15);
-    // A is gone after ~1 s, well before its natural end at 6 s.
-    await t.run(1);
-    expect(t.mixer.decks.automation.size).toBe(1);
-    expect(t.ended.map((e) => e.title)).toContain("A");
-    t.engine.shutdown();
-  }, 30_000);
-
-  it("quiet intro: the old track plays out its tail under it", async () => {
-    const t = setup({ startOffset: 10 });
-    t.source.hours.set(t.hourKey(B - 1), [
-      item(files.s6!, 6, { title: "A", mediaId: 1, plannedStart: t.t0, fadeOut: 2 }),
-      item(files.s4!, 4, { title: "B", mediaId: 2, plannedStart: t.t0 + 6000 }),
-    ]);
-    withEnvelope(t, 1, 6, (s) => (s <= 4 ? -12 : -27));
-    withEnvelope(t, 2, 4, (s) => (s < 3 ? -40 : -12));
-    t.engine.start();
-    await t.run(5.3);
-    // 1.3 s into the overlap A still plays (it holds ~1.5 s, then fades 0.5 s).
-    expect(t.started).toEqual(["A", "B"]);
+    // 1.2 s into the 2 s overlap: A is still at full level (no fade), B skipped its fade-in.
+    await t.run(1.2);
+    expect(a.level).toBeCloseTo(1, 2);
+    expect(b.level).toBeCloseTo(1, 2);
+    // A leaves at its own end (6 s), not earlier.
     expect(t.mixer.decks.automation.size).toBe(2);
     await t.run(1);
     expect(t.mixer.decks.automation.size).toBe(1);

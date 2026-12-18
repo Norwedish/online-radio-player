@@ -64,12 +64,9 @@ media/
   target (default −16 LUFS, _Settings → Audio_). Files are never modified.
 - **Crossfades**: the same measurement finds where each song starts, where its ending drops
   below the crossfade threshold, and where it goes silent (_Settings → Audio → Autocue_). The
-  next song starts at that crossfade point at full level, with no fade-in. How the old song
-  leaves depends on how loud the new intro is compared with the old song's tail:
-  - **Louder intro:** the old song fades out within 1 s.
-  - **Quieter intro:** the old song plays out its own ending and fades only in the last 0.5 s,
-    so no hole opens.
-  - **In between:** somewhere between those two.
+  next song starts at that crossfade point at full level, with no fade-in. The old song is not
+  faded: it plays on under the new one until its own cue-out (only a 0.2 s anti-click ramp at
+  the very end).
 
   A song that stops abruptly has no fade region; the next one starts the moment it ends. A song
   can also start under the fading end of the news or a jingle, and the news starts under the

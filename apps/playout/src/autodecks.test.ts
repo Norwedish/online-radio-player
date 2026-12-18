@@ -104,7 +104,7 @@ describe("Auto DJ in the decks", () => {
     expect(deck(t.engine, "B")).toMatchObject({ status: "loaded" });
     expect(deck(t.engine, "B").item?.title).toBe("Two");
 
-    // One crossfades into Two at 4 s: both decks on air, A fading out.
+    // One crossfades into Two at 4 s: both decks on air, A playing out its tail unfaded.
     await t.run(3.6);
     expect(deck(t.engine, "A")).toMatchObject({ status: "playing", fading: true });
     expect(deck(t.engine, "B").item?.title).toBe("Two");
@@ -115,7 +115,7 @@ describe("Auto DJ in the decks", () => {
       { id: "carts", peak: -120, rms: -120, position: 0 },
     ]);
     expect(meters[0]).toMatchObject({ id: "A", auto: true });
-    expect(meters[0]!.level!).toBeLessThan(1);
+    expect(meters[0]!.level!).toBeCloseTo(1, 1);
     expect(meters[1]!.level!).toBeCloseTo(1, 1);
     expect(meters[1]!.peak).toBeGreaterThan(-20);
     expect(meters[2]!.auto).toBeUndefined();
