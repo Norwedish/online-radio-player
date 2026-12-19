@@ -4,7 +4,8 @@
  * news files are checked every few seconds: as soon as a new version is
  * completely written (same size and time on two checks in a row), it is
  * re-imported and analysed for loudness and cue points. The playout worker
- * reads those fresh values just before the news goes on air.
+ * re-reads queued news items every few seconds (tags, length, cues in the
+ * queue) and once more just before the news goes on air.
  *
  * The files are looked up like the scanner does: under media.root and every
  * enabled NAS path (the news generator writes to the share's Nieuws folder).

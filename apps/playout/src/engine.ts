@@ -75,6 +75,24 @@ const HANDBACK_FADE_SECONDS = 2;
 /** Silence this long in manual mode hands the station back to automation. */
 const MANUAL_DEAD_AIR_SECONDS = 60;
 const otherSlot = (id: StudioPlayerId): StudioPlayerId => (id === "A" ? "B" : "A");
+/** How often queued news items are re-read from the library (replaced bulletins). */
+const NEWS_REFRESH_MS = 2000;
+const REFRESHED_FIELDS = [
+  "path",
+  "title",
+  "artist",
+  "duration",
+  "cueIn",
+  "cueOut",
+  "fadeIn",
+  "fadeOut",
+  "gainDb",
+  "intro",
+  "outro",
+] as const;
+/** Whether a re-read item differs from the queued one in anything the library supplies. */
+const itemChanged = (a: QueueItem, b: QueueItem) =>
+  a !== b && REFRESHED_FIELDS.some((k) => a[k] !== b[k]);
 
 /** What automation has under one deck letter ("Auto DJ in the decks"). */
 interface SlotView {
@@ -139,6 +157,7 @@ export class PlayoutEngine extends EventEmitter {
   };
   private loadedHours = new Set<string>();
   private lastHourCheck = 0;
+  private lastNewsRefresh = 0;
   private missingPlanAlerted = new Set<string>();
   boundaryLog: BoundaryLogEntry[] = [];
   private loggedBoundaries = new Set<string>();
@@ -369,6 +388,7 @@ export class PlayoutEngine extends EventEmitter {
   tick(): void {
     if (this.stopped) return;
     this.ensureQueue();
+    this.refreshQueuedNews();
     this.checkAutoRecover();
     this.broadcastDeckView();
     if (this.emergency.active || this.paused) return;
@@ -624,6 +644,34 @@ export class PlayoutEngine extends EventEmitter {
       intro: f.intro,
       outro: f.outro,
     };
+  }
+
+  /**
+   * A replaced bulletin shows up in the queue straight away (title, artist, length, cues),
+   * not only when it goes on air: queued news items are re-read from the library every
+   * few seconds. A preloaded deck of a changed item is dropped (it decoded the old file).
+   */
+  private refreshQueuedNews(): void {
+    const now = this.now();
+    if (now - this.lastNewsRefresh < NEWS_REFRESH_MS) return;
+    this.lastNewsRefresh = now;
+    let changed = false;
+    try {
+      this.queue = this.queue.map((q) => {
+        if (q.kind !== "news") return q;
+        const fresh = this.freshen(q);
+        if (!itemChanged(q, fresh)) return q;
+        changed = true;
+        if (this.preloaded?.item.uid === q.uid) {
+          this.preloaded.deck.stop();
+          this.preloaded = null;
+        }
+        return fresh;
+      });
+    } catch (e) {
+      this.log(`news refresh failed: ${(e as Error).message}`);
+    }
+    if (changed) this.send("queue", { items: this.queue });
   }
 
   startItem(

@@ -377,6 +377,66 @@ describe("news refresh", () => {
   }, 30_000);
 });
 
+describe("queued news follows the library", () => {
+  it("updates a queued bulletin's tags and length as soon as the file is replaced", async () => {
+    const t = setup({ startOffset: 30 });
+    t.source.hours.set(t.hourKey(B - 1), [
+      item(files.s20!, 20, { title: "A", plannedStart: t.t0 }),
+    ]);
+    const planned = news("Nieuws 10:00");
+    t.source.hours.set(t.hourKey(B), [planned]);
+    const queues: { title: string }[][] = [];
+    t.engine.on("worker-event", (type: string, payload: { items?: { title: string }[] }) => {
+      if (type === "queue") queues.push(payload.items!);
+    });
+    const library: { row?: Partial<MediaRow> } = {};
+    t.source.media = ((id: number) =>
+      id === planned.mediaId
+        ? (library.row as MediaRow | undefined)
+        : undefined) as typeof t.source.media;
+    t.engine.start();
+    await t.run(1);
+    // No library row (yet): the planned values stay.
+    expect(t.engine.queue.find((q) => q.kind === "news")!.title).toBe("Nieuws 10:00");
+    // The news generator replaces the bulletin; the library picks up the new version.
+    library.row = {
+      id: planned.mediaId!,
+      path: files.s6!,
+      title: "Nieuws 11:00",
+      artist: "ANP",
+      duration: 6,
+      cue_in: 0,
+      cue_out: 5.5,
+      fade_in: 0,
+      fade_out: 0,
+      gain_db: 0,
+      intro_end: null,
+      outro_start: null,
+      artwork_path: null,
+      status: "ok",
+    };
+    queues.length = 0;
+    await t.run(2.5);
+    const queued = t.engine.queue.find((q) => q.kind === "news")!;
+    expect(queued).toMatchObject({
+      uid: planned.uid,
+      title: "Nieuws 11:00",
+      artist: "ANP",
+      duration: 5.5,
+      locked: true,
+      plannedStart: B,
+    });
+    // The new queue is sent once, not on every refresh.
+    expect(queues).toHaveLength(1);
+    expect(queues[0]!.map((q) => q.title)).toContain("Nieuws 11:00");
+    await t.run(2.5);
+    expect(queues).toHaveLength(1);
+    // Still song A on air: only the queue changed.
+    expect(t.engine.current!.item.title).toBe("A");
+    t.engine.shutdown();
+  }, 30_000);
+});
+
 describe("crossfades (autocue)", () => {
   it("starts the next track at cue-out and overlaps both", async () => {
     const t = setup({ startOffset: 10 });
