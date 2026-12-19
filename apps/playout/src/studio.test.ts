@@ -161,6 +161,49 @@ describe("studio players + manual mode", () => {
     t.engine.shutdown();
   });
 
+  it("plays on past cue-out to the end of the file; auto-next starts the other at cue-out", async () => {
+    const t = setup();
+    t.engine.start();
+    // 3 s file with its cue-out at 2 s.
+    t.engine.studioLoad("A", item(files.a!, 2, { title: "A", fadeOut: 1 }));
+    t.engine.studioLoad("B", item(files.long!, 20, { title: "B" }));
+    t.engine.studio.player("A").set({ autoNext: true });
+    t.engine.studioCommand("A", "play");
+    await t.run(1.8);
+    expect(player(t.engine, "B").status).toBe("loaded");
+    // Past cue-out: B has started, A is still playing at full level (no old fade-out).
+    await t.run(0.6);
+    expect(player(t.engine, "B").status).toBe("playing");
+    expect(player(t.engine, "A").status).toBe("playing");
+    expect(player(t.engine, "A").position).toBeGreaterThan(2.2);
+    t.resetLevels();
+    await t.run(0.3);
+    expect(t.levels["player:A"]).toBeGreaterThan(-20);
+    // At the end of the file A is done and back at its cue point.
+    await t.run(0.6);
+    expect(player(t.engine, "A").status).toBe("loaded");
+    expect(player(t.engine, "A").position).toBe(0);
+    expect(player(t.engine, "B").status).toBe("playing");
+    t.engine.shutdown();
+  });
+
+  it("stop before the end still stops the player at once", async () => {
+    const t = setup();
+    t.engine.start();
+    t.engine.studioLoad("A", item(files.a!, 2, { title: "A" }));
+    t.engine.studioCommand("A", "play");
+    await t.run(2.3);
+    expect(player(t.engine, "A").status).toBe("playing");
+    t.engine.studioCommand("A", "stop");
+    // Past the 40 ms de-click ramp.
+    await t.run(0.2);
+    t.resetLevels();
+    await t.run(0.3);
+    expect(player(t.engine, "A").status).toBe("loaded");
+    expect(t.levels["player:A"] ?? -120).toBeLessThan(-60);
+    t.engine.shutdown();
+  });
+
   it("fade-out with auto-next overlaps into the other player (manual crossfade)", async () => {
     const t = setup();
     t.engine.start();

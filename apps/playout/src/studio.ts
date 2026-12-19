@@ -50,19 +50,27 @@ const RESUME_MS = 20;
 const LOOP_PRELOAD_SECONDS = 3;
 const MAX_CARTS = 8;
 
+/**
+ * Studio decks play past cue-out to the end of the file unless stopped earlier: cue-out is
+ * only where auto-next starts the other player (and where a loop restarts). No fade-out.
+ */
 function makeDeck(item: QueueItem): Deck {
   return new Deck(
     {
       path: item.path,
       cueIn: item.cueIn,
       duration: item.duration > 0 ? item.duration : null,
+      tail: Number.POSITIVE_INFINITY,
       fadeIn: item.fadeIn,
-      fadeOut: item.fadeOut,
+      fadeOut: 0,
       gainDb: item.gainDb,
     },
     item.uid,
   );
 }
+
+/** Listeners a player attaches to its deck (removed when the deck changes hands). */
+const PLAYER_EVENTS = ["cueout", "ended", "error", "faded"] as const;
 
 function scratchFor(buf: Float32Array, n: number): Float32Array {
   return buf.length >= n ? buf : new Float32Array(n);
@@ -232,7 +240,7 @@ export class StudioPlayer implements StudioSource {
     this.token += 1;
     this.endAir("replaced");
     this.retire();
-    for (const ev of ["ended", "error", "faded"]) deck.removeAllListeners(ev);
+    for (const ev of PLAYER_EVENTS) deck.removeAllListeners(ev);
     deck.meter = null;
     this.item = item;
     this.cuePoint = 0;
@@ -258,7 +266,7 @@ export class StudioPlayer implements StudioSource {
     const item = this.item;
     if (!d || !item || this.status !== "playing") return null;
     this.token += 1;
-    for (const ev of ["ended", "error", "faded"]) d.removeAllListeners(ev);
+    for (const ev of PLAYER_EVENTS) d.removeAllListeners(ev);
     this.dropLoopDeck();
     const out: RunningDeck = {
       deck: d,
@@ -405,6 +413,7 @@ export class StudioPlayer implements StudioSource {
     }
     this.tails.add(d);
     d.removeAllListeners("ended");
+    d.removeAllListeners("cueout");
     d.fadeTo(0, DECLICK_MS);
     d.once("faded", () => {
       this.tails.delete(d);
@@ -428,6 +437,7 @@ export class StudioPlayer implements StudioSource {
   }
 
   private wire(d: Deck): void {
+    d.once("cueout", () => this.onCueOut(d));
     d.once("ended", () => this.onEnded(d));
     d.once("error", (e: Error) => {
       if (d !== this.deck && d !== this.loopDeck) return;
@@ -449,7 +459,11 @@ export class StudioPlayer implements StudioSource {
     });
   }
 
-  private onEnded(d: Deck): void {
+  /**
+   * Cue-out: a loop restarts at its cue point here (the looped section ends at cue-out);
+   * otherwise auto-next starts the other player while this one plays on to its end.
+   */
+  private onCueOut(d: Deck): void {
     if (d !== this.deck || this.status !== "playing") return;
     if (this.loop && this.item) {
       const next = this.loopDeck ?? makeDeck(this.item);
@@ -460,15 +474,23 @@ export class StudioPlayer implements StudioSource {
       this.loopDeck = null;
       this.deck = next;
       next.play();
+      for (const ev of PLAYER_EVENTS) d.removeAllListeners(ev);
+      d.stop();
       this.hooks.changed();
       return;
     }
+    // A manual fade already started the other player.
+    if (this.autoNext && !this.fading) this.onNext?.();
+  }
+
+  /** The file has ended (played out past its cue-out): back to the cue point. */
+  private onEnded(d: Deck): void {
+    if (d !== this.deck || this.status !== "playing") return;
     this.endAir("ended");
     this.deck = null;
     this.prepare();
     this.status = "loaded";
     this.fading = false;
-    if (this.autoNext) this.onNext?.();
     this.hooks.changed();
   }
 
