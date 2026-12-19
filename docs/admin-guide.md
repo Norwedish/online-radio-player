@@ -85,6 +85,8 @@ media/
   artwork, preview it, or _Look up on MusicBrainz_. Suggestions land in the _Metadata
   suggestions_ tab; apply or reject them. Tracks without tags get artist/title from an
   `Artist - Title.mp3` filename and are listed under the _missing tags_ filter.
+- **Filters**: search, status, playlist (each playlist is the folder of the same name, as in
+  the studio library), sort and _missing tags only_ can be combined.
 - **Duplicates**: the _Duplicates_ tab groups identical files (same content) and near duplicates
   (same artist/title, length within 2 s). Merge (keep one; playlists, plans and history move to it and the others are disabled) or ignore.
 

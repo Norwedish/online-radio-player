@@ -6,7 +6,7 @@ import { useAuth } from "../../hooks/auth";
 import { useLive } from "../../hooks/live";
 import { errorMessage, get, patch, post, upload } from "../../lib/api";
 import { bytes, mmss, trackLine } from "../../lib/format";
-import type { Media } from "../../lib/types";
+import type { Media, Playlist } from "../../lib/types";
 import {
   Badge,
   Button,
@@ -40,6 +40,8 @@ export default function MediaLibrary() {
   const [debounced, setDebounced] = useState("");
   const [status, setStatus] = useState("");
   const [missingTags, setMissingTags] = useState(false);
+  /** Playlist (= the folder of the same name) to show, like the studio library; "" = all. */
+  const [playlistId, setPlaylistId] = useState("");
   const [sort, setSort] = useState("artist");
   const [page, setPage] = useState(0);
   const [editing, setEditing] = useState<number | null>(null);
@@ -59,6 +61,11 @@ export default function MediaLibrary() {
     ...(debounced ? { q: debounced } : {}),
     ...(status ? { status } : {}),
     ...(missingTags ? { missingTags: "true" } : {}),
+    ...(playlistId ? { playlistId } : {}),
+  });
+  const playlists = useQuery({
+    queryKey: ["playlists"],
+    queryFn: () => get<{ items: Playlist[] }>("/api/playlists"),
   });
   const list = useQuery({
     queryKey: ["media", params.toString(), mediaTick],
@@ -269,6 +276,23 @@ export default function MediaLibrary() {
               <option value="disabled">Disabled</option>
             </Select>
             <Select
+              value={playlistId}
+              onChange={(e) => {
+                setPlaylistId(e.target.value);
+                setPage(0);
+              }}
+              className="w-48"
+              aria-label="Playlist filter"
+            >
+              <option value="">All tracks</option>
+              {playlists.data?.items.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                  {p.item_count !== undefined ? ` (${p.item_count})` : ""}
+                </option>
+              ))}
+            </Select>
+            <Select
               value={sort}
               onChange={(e) => setSort(e.target.value)}
               className="w-40"
@@ -342,9 +366,15 @@ export default function MediaLibrary() {
             </Table>
           ) : (
             <div className="p-4">
-              <Empty title={debounced ? "Nothing matches" : "The library is empty"}>
-                {debounced
-                  ? "Try another search."
+              <Empty
+                title={
+                  debounced || status || missingTags || playlistId
+                    ? "Nothing matches"
+                    : "The library is empty"
+                }
+              >
+                {debounced || status || missingTags || playlistId
+                  ? "Try another search or filter."
                   : "Upload files or put them in the media folder and run a scan."}
               </Empty>
             </div>
