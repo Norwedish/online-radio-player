@@ -3,7 +3,13 @@ import { execFileSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createTestEnv, makeTone, type TestEnv } from "../../test-utils.js";
-import { analyzeMedia, analyzePending, gainFor, recomputeAutocue } from "./loudness.js";
+import {
+  analyzeMedia,
+  analyzePending,
+  gainFor,
+  recalculateAllCues,
+  recomputeAutocue,
+} from "./loudness.js";
 import { applySuggestion, parseRecordings, suggestForMedia } from "./metadata-lookup.js";
 import { NewsRefresher } from "./news-refresh.js";
 import { parseFilename } from "./probe.js";
@@ -192,15 +198,15 @@ describe("loudness (M2.4)", () => {
     expect(got.cue_in!).toBeGreaterThan(1.1);
     expect(got.cue_in!).toBeLessThan(1.6);
     expect(got.fade_in).toBeCloseTo(0.2, 1);
-    // A 3 s fade to silence: cue-out near its end, crossfade where it passes −7 dB.
-    expect(got.cue_out!).toBeGreaterThan(9.2);
-    expect(got.cue_out!).toBeLessThan(10.05);
-    expect(got.fade_out!).toBeGreaterThan(0.8);
-    expect(got.fade_out!).toBeLessThan(2.2);
-    const cross = got.cue_out! - got.fade_out!;
-    expect(cross).toBeGreaterThan(7.8);
-    expect(cross).toBeLessThan(9.2);
-    expect(JSON.parse(got.autocue_json!)).toMatchObject({ sustained: expect.any(Boolean) });
+    // A 3 s fade to silence: cue-out (next song starts) where it passes −7 dB, the track
+    // plays on unfaded to its natural end near the end of the fade.
+    expect(got.cue_out!).toBeGreaterThan(7.8);
+    expect(got.cue_out!).toBeLessThan(9.2);
+    expect(got.fade_out).toBe(0);
+    const stored = JSON.parse(got.autocue_json!) as { end: number; sustained: boolean };
+    expect(stored.sustained).toEqual(expect.any(Boolean));
+    expect(stored.end).toBeGreaterThan(9.2);
+    expect(stored.end).toBeLessThan(10.05);
   }, 30_000);
 
   it("re-analyses a replaced news file once it is completely written", async () => {
@@ -320,6 +326,33 @@ describe("loudness (M2.4)", () => {
     const adopted = env.repos.media.get(m.id)!;
     expect(adopted.cue_source).toBe("auto");
     expect(adopted.cue_in!).toBeGreaterThan(1.1);
+  });
+
+  it("recalculating deletes all old cues and fades, manual ones too, and detects them again", async () => {
+    const m = env.repos.media.findByRelativePath("General/Autocue - Fade.wav")!;
+    // Old-model values: a pinned cue-in and a 6 s fade-out.
+    env.repos.media.update(m.id, { cue_in: 5, cue_out: 11, fade_out: 6, cue_source: "manual" });
+    // A track never measured: its old cues are only deleted.
+    const unmeasured = env.repos.media.findByRelativePath("General/Band B - Song B.mp3")!;
+    env.repos.media.update(unmeasured.id, {
+      cue_in: 3,
+      cue_out: 4,
+      fade_out: 2,
+      loudness_envelope: null,
+    });
+    const report = recalculateAllCues(env.repos);
+    expect(report.updated).toBeGreaterThanOrEqual(1);
+    expect(report.cleared).toBeGreaterThanOrEqual(2);
+    const got = env.repos.media.get(m.id)!;
+    expect(got.cue_source).toBe("auto");
+    expect(got.cue_in!).toBeGreaterThan(1.1);
+    expect(got.cue_in!).toBeLessThan(1.6);
+    expect(got.cue_out!).toBeLessThan(9.2);
+    expect(got.fade_out).toBe(0);
+    expect(JSON.parse(got.autocue_json!)).toMatchObject({ fadeOut: 0 });
+    const cleared = env.repos.media.get(unmeasured.id)!;
+    expect(cleared).toMatchObject({ cue_in: null, cue_out: null, fade_in: null, fade_out: null });
+    expect(cleared.autocue_json).toBeNull();
   });
 
   it("measures a known tone within ±0.5 LU and stores the playback gain", async () => {

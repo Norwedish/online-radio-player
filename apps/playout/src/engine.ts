@@ -14,7 +14,6 @@ import {
   decideBoundary,
   Meter,
   nextHourBoundaryMs,
-  ON_TIME_MS,
   stationNow,
   type BoundaryDecision,
   type CrossfadeShape,
@@ -68,14 +67,10 @@ interface Playing {
 
 const PRELOAD_SECONDS = 8;
 const HISTORY_SIZE = 25;
-/** Songs crossfade into each other (planned music and listener requests). */
-const isSong = (i: QueueItem) => i.kind === "music" || i.kind === "request";
-/** A song may also start under the fading tail of the news or a jingle (never the reverse). */
-const canHandOver = (i: QueueItem) => isSong(i) || i.kind === "news" || i.kind === "jingle";
 /** Automation fade when the studio takes over, and player fade on hand-back. */
 const MANUAL_FADE_MS = 1000;
-/** Anti-click ramp at the cue-out of a track that plays out under the next one. */
-const END_DECLICK_SECONDS = 0.2;
+/** Anti-click fade at the end of a track's play-out window (after cue-out + max. overlap). */
+const END_FADE_SECONDS = 0.5;
 const HANDBACK_FADE_SECONDS = 2;
 /** Silence this long in manual mode hands the station back to automation. */
 const MANUAL_DEAD_AIR_SECONDS = 60;
@@ -411,54 +406,7 @@ export class PlayoutEngine extends EventEmitter {
       next: this.queue[0] ? { locked: this.queue[0].locked, kind: this.queue[0].kind } : null,
       override: this.live.active || this.eventState !== null,
     });
-    if (this.crossfadeIfDue(decision, locked)) return;
     this.apply(decision, locked);
-  }
-
-  /* ── Crossfades ───────────────────────────────────────────────────── */
-
-  /**
-   * Starts the next track when the current one reaches its detected crossfade
-   * point (the moment the outro drops `crossThreshold` below the track's
-   * loudness). Both decks then play together: the next starts at full level,
-   * and this one plays on unfaded to its cue-out (its own natural ending).
-   * Songs that end abruptly have no fade region: the next
-   * one starts the moment they end. A song can follow a song, the news or a
-   * jingle this way, and a song crossfades into the news when it is due next.
-   * Jingles still start on their own.
-   */
-  private crossfadeIfDue(decision: BoundaryDecision, locked: QueueItem | null): boolean {
-    if (decision.action !== "continue") return false;
-    const cur = this.current;
-    const next = this.queue[0];
-    if (!cur || !next) return false;
-    if (cur.deck.state !== "playing" || !canHandOver(cur.item)) return false;
-    const cross = Math.min(cur.item.fadeOut, this.maxCrossfadeSeconds);
-    if (cross < 0.3) return false;
-    const remaining = cur.deck.remaining;
-    if (!(remaining > 0) || remaining > cross) return false;
-    const now = this.now();
-    // Rules 1–4: the news is due within the tolerance after this song ends, so it goes
-    // on next anyway: crossfade into it instead of letting this song play out.
-    if (
-      locked?.plannedStart &&
-      locked.plannedStart - (now + remaining * 1000) < this.toleranceSeconds * 1000
-    ) {
-      if (!isSong(cur.item)) return false;
-      const dev = now - locked.plannedStart;
-      const action = Math.abs(dev) <= ON_TIME_MS ? "none" : dev < 0 ? "early_news" : "late_news";
-      this.startLocked(
-        locked,
-        true,
-        { action, deviationMs: dev, details: { crossfade: true } },
-        { crossfade: true },
-      );
-      return true;
-    }
-    if (!isSong(next) || next.locked) return false;
-    this.queue.shift();
-    this.startItem(next, 0, undefined, { crossfade: true });
-    return true;
   }
 
   private apply(decision: BoundaryDecision, locked: QueueItem | null): void {
@@ -522,7 +470,6 @@ export class PlayoutEngine extends EventEmitter {
       deviationMs: number;
       details: Record<string, unknown>;
     },
-    opts: { crossfade?: boolean } = {},
   ): void {
     const idx = this.queue.findIndex((q) => q.uid === item.uid);
     if (idx > 0 && skipUnlocked) {
@@ -534,7 +481,7 @@ export class PlayoutEngine extends EventEmitter {
     const i = this.queue.findIndex((q) => q.uid === item.uid);
     if (i >= 0) this.queue.splice(i, 1);
     this.logBoundary(item, log);
-    this.startItem(item, 0, undefined, opts);
+    this.startItem(item);
   }
 
   private logBoundary(
@@ -565,14 +512,22 @@ export class PlayoutEngine extends EventEmitter {
 
   /* ── Decks ────────────────────────────────────────────────────────── */
 
+  /**
+   * Cue-out is where the next item starts, not where this one stops: the deck plays on
+   * unfaded under the next item until the file ends, for at most the max. overlap
+   * (autocue moves cue-out so the audio has died away by then). Only the very end of
+   * that window gets a short fade, against a click when it cuts off audible sound.
+   * The stored `fadeOut` is not used here.
+   */
   private makeDeck(item: QueueItem): Deck {
     return new Deck(
       {
         path: item.path,
         cueIn: item.cueIn,
         duration: item.duration > 0 ? item.duration : null,
+        tail: Math.max(0, this.maxCrossfadeSeconds) + END_FADE_SECONDS,
         fadeIn: item.fadeIn,
-        fadeOut: item.fadeOut,
+        fadeOut: END_FADE_SECONDS,
         gainDb: item.gainDb,
       },
       item.uid,
@@ -672,17 +627,8 @@ export class PlayoutEngine extends EventEmitter {
     item: QueueItem,
     offset = 0,
     bus: "automation" | "event" = this.eventState ? "event" : "automation",
-    opts: { crossfade?: boolean } = {},
   ): void {
-    if (this.current && !opts.crossfade) this.finishCurrent("replaced");
-    if (opts.crossfade && this.current) {
-      // No fade: the old track plays on at full level to its cue-out. A short ramp
-      // only removes the click when cue-out lands on audible sound (shortened long endings).
-      this.current.deck.setFades({
-        fadeOut: Math.min(END_DECLICK_SECONDS, this.current.item.fadeOut),
-      });
-      this.retireAfterFade(this.current);
-    }
+    if (this.current) this.finishCurrent("replaced");
     item = this.freshen(item);
     // A preloaded deck with outdated cue points (file replaced in the last seconds) is discarded.
     if (
@@ -702,14 +648,12 @@ export class PlayoutEngine extends EventEmitter {
       deck = this.makeDeck(item);
       deck.load(offset);
     }
-    // In a crossfade the next song comes in at full level (its cue-in sits just before the music).
-    if (opts.crossfade) deck.setFades({ fadeIn: 0 });
     deck.play();
     this.mixer.decks[bus].add(deck);
     const playing: Playing = { item, deck, startedAt: this.now() - offset * 1000 };
     this.current = playing;
     this.assignSlot(playing, this.lastSlot ? otherSlot(this.lastSlot) : "A");
-    deck.once("ended", () => this.onDeckEnded(playing));
+    deck.once("cueout", () => this.onCueOut(playing));
     deck.once("error", (e: Error) => {
       this.log(`deck error ${item.path}: ${e.message}`);
       this.alert({
@@ -737,9 +681,29 @@ export class PlayoutEngine extends EventEmitter {
     this.send("queue", { items: this.queue });
   }
 
+  /**
+   * Cue-out reached: the next item starts now (the boundary rules decide which — the news
+   * when it is due within the tolerance, else the next song, a filler, …), while this deck
+   * plays on unfaded as a tail until it ends by itself. A song, the news or a jingle are all
+   * handed over this way. Also fired when the file ends before its cue-out.
+   */
+  private onCueOut(playing: Playing): void {
+    if (this.current !== playing) return;
+    if (playing.deck.state === "playing") {
+      this.current = null;
+      this.retireAfterFade(playing);
+    } else this.finishCurrent("ended");
+    this.afterEnd(playing);
+  }
+
+  /** Deck error: the item is done and the next one starts. */
   private onDeckEnded(playing: Playing): void {
     if (this.current !== playing) return;
     this.finishCurrent("ended");
+    this.afterEnd(playing);
+  }
+
+  private afterEnd(playing: Playing): void {
     if (this.interrupted && playing.item.source === "manual") {
       this.interrupted = false;
       if (this.mode === "interrupt") this.mode = "autoplay";
@@ -1436,10 +1400,11 @@ export class PlayoutEngine extends EventEmitter {
     for (const { id, r } of running) {
       const playing: Playing = { item: r.item, deck: r.deck, startedAt: r.startedAt };
       this.mixer.decks.automation.add(r.deck);
-      if (id === mainId && !r.fading) {
+      // A deck already past its cue-out is playing out its tail: the next item starts now.
+      if (id === mainId && !r.fading && !r.deck.pastCueOut) {
         this.current = playing;
         this.assignSlot(playing, id);
-        r.deck.once("ended", () => this.onDeckEnded(playing));
+        r.deck.once("cueout", () => this.onCueOut(playing));
         r.deck.once("error", (e: Error) => {
           this.log(`deck error ${r.item.path}: ${e.message}`);
           this.onDeckEnded(playing);

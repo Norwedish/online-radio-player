@@ -62,19 +62,24 @@ media/
   audio).
 - **Loudness**: every track is measured (EBU R128) in the background and played at the station
   target (default −16 LUFS, _Settings → Audio_). Files are never modified.
-- **Crossfades**: the same measurement finds where each song starts, where its ending drops
-  below the crossfade threshold, and where it goes silent (_Settings → Audio → Autocue_). The
-  next song starts at that crossfade point at full level, with no fade-in. The old song is not
-  faded: it plays on under the new one until its own cue-out (only a 0.2 s anti-click ramp at
-  the very end).
+- **Cue points and overlaps**: the same measurement finds where each song starts (cue in) and
+  where its ending drops below the cue-out threshold (_Settings → Audio → Autocue_). **Cue out
+  is where the next item starts — not where the song stops.** The old song is not faded: it
+  plays on under the new one until it ends by itself (the file ends or goes silent).
 
-  A song that stops abruptly has no fade region; the next one starts the moment it ends. A song
-  can also start under the fading end of the news or a jingle, and the news starts under the
-  fading end of the song before it; jingles always start on their own. **Skip** fades the
-  current track out over _Settings → Audio → Skip fade-out_ (default 4 s) while the next one
-  starts. The overlap is capped by _max overlap_ (default 6 s). A less negative
-  crossfade threshold (Liquidsoap's default is −7 dB) starts the next song earlier, while the
-  old one is still clearly audible.
+  A song that stops abruptly gets its cue out at its end, so the next one starts the moment it
+  ends. The overlap is capped by _max overlap_ (default 6 s): for a longer ending the cue out
+  moves later, and playout stops a track at the latest that long after its cue out (with a
+  0.5 s anti-click fade at that point). Songs, the news and jingles are all handed over this
+  way. **Skip** fades the current track out over _Settings → Audio → Skip fade-out_ (default
+  4 s) while the next one starts. A less negative cue-out threshold (Liquidsoap's default is
+  −7 dB) starts the next song earlier, while the old one is still clearly audible.
+
+  **Recalculate cues** (media library) deletes every cue point and fade in the library —
+  manual ones too — and detects them again from the measured loudness. Use it after changing
+  the autocue settings, or to clear out fade-outs from before cue out became the hand-over
+  point. Tracks not measured yet play from start to end until the background analysis
+  reaches them.
 
 - **Tags**: click a track to edit artist/title/album/year, cue in/out, fades and gain, replace
   artwork, preview it, or _Look up on MusicBrainz_. Suggestions land in the _Metadata
@@ -145,9 +150,12 @@ end and blinks red/yellow in the last 15 s, like the players:
   time, an **intro** countdown (to where the vocals start), an **outro** countdown, the **cue
   point** and the **loop** length. Click the progress bar (or use ←/→ on it) to seek.
 - **Play/Pause**, **Stop** (back to the cue point), **Fade** (3 s fade-out, then back to cue),
-  **Cue here** (set the cue point to the current position), **Loop** (repeat from the cue point),
-  **Auto-next** (when this player ends or starts fading, the other player starts — a hand-made
-  crossfade), a per-player **fader** (double-click for 0 dB) and level meter.
+  **Cue here** (set the cue point to the current position), **Loop** (repeat from the cue point
+  to the cue out), **Auto-next** (when this player reaches its cue out or starts fading, the
+  other player starts — a hand-made crossfade), a per-player **fader** (double-click for 0 dB)
+  and level meter. A player does not stop at its cue out: the remaining time counts down to the
+  cue out, and the track then plays on, unfaded, to the end of the file unless you stop or
+  fade it.
 - Keyboard: **1** / **2** play or pause player A / B.
 - **Manual mode**: pressing play on a player takes over from automation — the automation track
   fades out and is held. **Hand back to Auto DJ** fades the players out; Auto DJ resumes the

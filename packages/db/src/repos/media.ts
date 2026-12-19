@@ -410,6 +410,19 @@ export class MediaRepository {
       .map((r) => mapMedia(r as Raw)!);
   }
 
+  /**
+   * Deletes every cue point and fade (also manual ones) and the stored detection result,
+   * and marks all tracks automatic again. Returns how many rows were cleared.
+   */
+  clearAllCues(): number {
+    const info = this.db
+      .prepare(
+        "UPDATE media SET cue_in = NULL, cue_out = NULL, fade_in = NULL, fade_out = NULL, autocue_json = NULL, cue_source = 'auto', updated_at = ? WHERE station_id = ?",
+      )
+      .run(nowIso(), this.stationId);
+    return Number(info.changes);
+  }
+
   /** Rows whose cue points have never been analysed (loudness exists, envelope missing). */
   needsAutocue(limit = 50): MediaRow[] {
     return this.db

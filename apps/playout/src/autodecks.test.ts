@@ -77,11 +77,11 @@ function setup() {
       if (i % 20 === 0) await new Promise((r) => setImmediate(r));
     }
   };
-  /** Three back-to-back songs that crossfade (2 s fade-outs). */
+  /** Three back-to-back songs that overlap (cue-out at 4 s, each plays on to its 6 s end). */
   const songs = () => {
     source.hours.set("2030-01-01:10", [
-      item(files.s6!, 6, { title: "One", plannedStart: t0, fadeOut: 2 }),
-      item(files.s6b!, 6, { title: "Two", plannedStart: t0 + 6000, fadeOut: 2 }),
+      item(files.s6!, 4, { title: "One", plannedStart: t0 }),
+      item(files.s6b!, 4, { title: "Two", plannedStart: t0 + 4000 }),
       item(files.long!, 20, { title: "Three", plannedStart: t0 + 12000 }),
     ]);
   };

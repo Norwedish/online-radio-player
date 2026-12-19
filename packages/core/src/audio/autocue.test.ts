@@ -30,13 +30,25 @@ describe("autocue (Liquidsoap internal algorithm)", () => {
     expect(r.cueIn).toBeGreaterThan(1.4);
     expect(r.cueIn).toBeLessThan(2);
     expect(r.fadeIn).toBe(0.2);
-    // Cross point where the fade passes −21 (I − 7): 170 + 7/46·10 ≈ 171.5 s.
-    const cross = r.cueOut - r.fadeOut;
-    expect(cross).toBeGreaterThan(171);
-    expect(cross).toBeLessThan(172.2);
-    // Cue out where it passes −56 (I − 42) ≈ 179.1 s, then capped to max overlap 6 s.
-    expect(r.fadeOut).toBeLessThanOrEqual(6);
-    expect(r.cueOut).toBeLessThanOrEqual(180);
+    // Natural end where the fade passes −56 (I − 42) ≈ 179.1 s.
+    expect(r.end).toBeGreaterThan(178.5);
+    expect(r.end).toBeLessThanOrEqual(180);
+    // Cue out = where the next track starts: the outro passes −21 (I − 7) at ≈ 171.5 s,
+    // but the tail may overlap at most 6 s, so the hand-over moves to end − 6 ≈ 173.1 s.
+    expect(r.cueOut).toBeCloseTo(r.end - 6, 3);
+    // No fade-out: the track plays out unfaded under the next one.
+    expect(r.fadeOut).toBe(0);
+  });
+
+  it("puts cue out at the cross point when the tail is shorter than the max overlap", () => {
+    // Fade from −14 to −60 over 5 s: cross ≈ 170.8 s, end ≈ 174.6 s.
+    const f = frames(180, (t) => (t < 170 ? -14 : t < 175 ? -14 - ((t - 170) / 5) * 46 : -120));
+    const r = computeAutocue(f, -14, 180, { sustainedEndings: false })!;
+    expect(r.cueOut).toBeGreaterThan(170.5);
+    expect(r.cueOut).toBeLessThan(171.2);
+    expect(r.end).toBeGreaterThan(174);
+    expect(r.end).toBeLessThanOrEqual(175);
+    expect(r.fadeOut).toBe(0);
   });
 
   it("no leading silence → cue in 0 with no fade; hard ending → no overlap", () => {
@@ -45,17 +57,18 @@ describe("autocue (Liquidsoap internal algorithm)", () => {
     expect(r.cueIn).toBe(0);
     expect(r.fadeIn).toBe(0);
     expect(r.cueOut).toBeGreaterThan(59.3);
+    expect(r.cueOut).toBe(r.end);
     expect(r.fadeOut).toBe(0);
   });
 
-  it("limits the overlap to maxOverlap by ending earlier", () => {
-    // A 20 s slow fade from −14 to −60.
+  it("limits the overlap to maxOverlap by starting the next track later", () => {
+    // A 20 s slow fade from −14 to −60: end ≈ 188.3 s.
     const f = frames(200, (t) => (t < 170 ? -14 : t < 190 ? -14 - ((t - 170) / 20) * 46 : -120));
     const r = computeAutocue(f, -14, 200, { maxOverlap: 4, sustainedEndings: false })!;
-    expect(r.fadeOut).toBe(4);
-    const cross = r.cueOut - r.fadeOut;
-    expect(cross).toBeGreaterThan(172);
-    expect(cross).toBeLessThan(174);
+    expect(r.fadeOut).toBe(0);
+    expect(r.end - r.cueOut).toBeCloseTo(4, 3);
+    expect(r.end).toBeGreaterThan(188);
+    expect(r.end).toBeLessThan(189);
   });
 
   it("sustained ending (stays loud into the tail) moves the cross point later", () => {
@@ -65,7 +78,7 @@ describe("autocue (Liquidsoap internal algorithm)", () => {
     const plain = computeAutocue(frames(190, tail), -14, 190, { sustainedEndings: false })!;
     const smart = computeAutocue(frames(190, tail), -14, 190)!;
     expect(smart.sustained).toBe(true);
-    expect(smart.cueOut - smart.fadeOut).toBeGreaterThan(plain.cueOut - plain.fadeOut);
+    expect(smart.cueOut).toBeGreaterThan(plain.cueOut);
   });
 
   it("returns null without usable loudness data", () => {

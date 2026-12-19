@@ -208,27 +208,32 @@ export function recomputeAutocue(
   return result;
 }
 
-/** All rows with a stored envelope (for a threshold change across the library). */
-export function recomputeAllAutocue(
-  repos: Repositories,
-  options: Partial<AutocueSettings> = {},
-  adopt = false,
-): { updated: number; skipped: number } {
+/**
+ * Recalculates the whole library from scratch: every old cue point and fade is deleted
+ * (manual ones too), then the cues are detected again from the stored loudness envelopes.
+ * Tracks without an envelope keep empty cues (play from start to end) until the
+ * background analysis measures them and fills them in.
+ */
+export function recalculateAllCues(repos: Repositories): {
+  cleared: number;
+  updated: number;
+  pending: number;
+} {
+  const cleared = repos.media.clearAllCues();
   let updated = 0;
-  let skipped = 0;
-  for (const m of repos.media.allWithEnvelope()) {
-    try {
-      const before = m.autocue_json;
-      if (recomputeAutocue(repos, m.id, options, adopt)) {
-        const after = repos.media.get(m.id)?.autocue_json;
-        if (after !== before) updated += 1;
-        else skipped += 1;
-      } else skipped += 1;
-    } catch {
-      skipped += 1;
+  // With autocue switched off the cues simply stay empty.
+  if (autocueSettings(repos).enabled) {
+    for (const m of repos.media.allWithEnvelope()) {
+      try {
+        if (recomputeAutocue(repos, m.id, {}, true)) updated += 1;
+      } catch {
+        // left without cues: plays from start to end
+      }
     }
   }
-  return { updated, skipped };
+  const all = 1_000_000;
+  const pending = repos.media.needsLoudness(all).length + repos.media.needsAutocue(all).length;
+  return { cleared, updated, pending };
 }
 
 /**

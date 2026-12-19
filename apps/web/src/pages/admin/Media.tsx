@@ -153,16 +153,22 @@ export default function MediaLibrary() {
               </Button>
               <Button
                 disabled={busy === "autocue"}
-                title="Re-detect cue-in, cue-out and crossfades for every analysed track (keeps manual points)"
+                title="Delete every cue point and fade (manual ones too) and detect them again for the whole library"
                 onClick={async () => {
+                  if (
+                    !window.confirm(
+                      "Recalculate all cue points?\n\nEvery cue-in, cue-out and fade in the library is deleted — including points you set by hand — and detected again from the measured loudness.",
+                    )
+                  )
+                    return;
                   setBusy("autocue");
                   try {
-                    const r = await post<{ updated: number; skipped: number }>(
+                    const r = await post<{ cleared: number; updated: number; pending: number }>(
                       "/api/media/autocue/recompute",
                       {},
                     );
                     toast.success(
-                      `Cue points updated: ${r.updated}${r.skipped ? ` · ${r.skipped} unchanged` : ""}`,
+                      `Cue points recalculated: ${r.updated} of ${r.cleared} tracks${r.pending ? ` · ${r.pending} still to be measured` : ""}`,
                     );
                     refresh();
                   } catch (e) {
@@ -173,7 +179,7 @@ export default function MediaLibrary() {
                 }}
               >
                 <Sparkles className="size-4" />{" "}
-                {busy === "autocue" ? "Detecting…" : "Re-detect cues"}
+                {busy === "autocue" ? "Recalculating…" : "Recalculate cues"}
               </Button>
               <Button tone="primary" onClick={() => fileRef.current?.click()}>
                 <Upload className="size-4" /> Upload
@@ -533,6 +539,8 @@ function MediaEditor({
         ? (JSON.parse(m.autocue_json) as {
             cueIn: number;
             cueOut: number;
+            /** Natural end of the audio (absent in results from before cue-out became the hand-over point). */
+            end?: number;
             fadeIn: number;
             fadeOut: number;
           })
@@ -736,9 +744,9 @@ function MediaEditor({
                 ) : null}
               </div>
               <p className="-mt-2 text-xs text-faint">
-                Automatic points follow the volume: playback starts when the track gets loud and the
-                next song begins where the outro drops away, so songs crossfade instead of stopping.
-                Set them manually to keep your own points.
+                Automatic points follow the volume: playback starts when the track gets loud, and at
+                cue out the next song begins while this one plays on, unfaded, until it ends by
+                itself. Set them manually to keep your own points.
               </p>
               <div className="grid gap-3 sm:grid-cols-4">
                 {(
@@ -821,9 +829,10 @@ function MediaEditor({
               </div>
               {detected ? (
                 <p className="-mt-2 text-xs text-faint tnum">
-                  Detected: cue in {detected.cueIn.toFixed(1)} s · cue out{" "}
-                  {detected.cueOut.toFixed(1)} s · fade in {detected.fadeIn.toFixed(1)} s ·
-                  crossfade {detected.fadeOut.toFixed(1)} s
+                  Detected: cue in {detected.cueIn.toFixed(1)} s · cue out (next starts){" "}
+                  {detected.cueOut.toFixed(1)} s
+                  {detected.end !== undefined ? ` · plays out to ${detected.end.toFixed(1)} s` : ""}{" "}
+                  · fade in {detected.fadeIn.toFixed(1)} s
                 </p>
               ) : null}
               <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-sm sm:grid-cols-4">

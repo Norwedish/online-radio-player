@@ -4,9 +4,10 @@
  * AzuraCast uses), based on EBU R128 momentary loudness frames (100 ms).
  *
  *   cue-in     first frame louder than  I + cueInThreshold   (default I − 34 dB)
- *   cue-out    last frame louder than   I + cueOutThreshold  (default I − 42 dB)
- *   crossfade  last frame louder than   I + crossThreshold   (default I − 7 dB):
- *              the next track starts here; this one fades out until cue-out
+ *   end        last frame louder than   I + cueOutThreshold  (default I − 42 dB)
+ *   cue-out    last frame louder than   I + crossThreshold   (default I − 7 dB):
+ *              the next track starts here; this one plays on unfaded until its end
+ *              (at most `maxOverlap` seconds later)
  *   sustained endings: when the end stays loud (or decays slowly) the
  *              thresholds are lowered so long endings are kept intact.
  *
@@ -52,11 +53,16 @@ export const AUTOCUE_DEFAULTS: Required<AutocueOptions> = {
 export interface AutocueResult {
   /** Seconds from file start where playback begins. */
   cueIn: number;
-  /** Seconds from file start where playback ends. */
+  /**
+   * Seconds from file start where the next track starts. This is not where this one stops:
+   * it plays on unfaded under the next track until its audio dies away (`end`).
+   */
   cueOut: number;
+  /** Seconds from file start where the audio dies away (the natural end; ≥ cueOut). */
+  end: number;
   /** Fade-in length at cue-in (0 or 0.2 s, as Liquidsoap). */
   fadeIn: number;
-  /** Fade-out length before cue-out = the crossfade overlap; the next track starts at cueOut − fadeOut. */
+  /** Always 0: tracks are no longer faded out at the hand-over (kept for the media columns). */
   fadeOut: number;
   /** Whether the sustained-ending rule moved the points. */
   sustained: boolean;
@@ -158,10 +164,14 @@ export function computeAutocue(
     }
   }
 
-  if (cueOut <= 0 || cueOut > duration) cueOut = duration;
-
-  let fadeOut = 0;
-  if (cross > 0 && cross + 0.1 < cueOut) fadeOut = cueOut - cross;
+  // `end` is where the audio dies away; cue-out is where the next track starts. The track
+  // keeps playing past its cue-out, unfaded, until it ends by itself.
+  let end = cueOut;
+  if (end <= 0 || end > duration) end = duration;
+  let handOver = end;
+  if (cross > 0 && cross + 0.1 < end) handOver = cross;
+  // Too long a tail: start the next track later instead of overlapping more than allowed.
+  handOver = Math.max(handOver, end - Math.max(0, o.maxOverlap));
 
   // A little margin before the first audible frame, with a short fade to avoid a click.
   cueIn -= 0.1;
@@ -175,19 +185,16 @@ export function computeAutocue(
     cueIn = 0;
   }
   if (o.maxOverlap < fadeIn) fadeIn = o.maxOverlap;
-  if (o.maxOverlap < fadeOut) {
-    // Too long a tail: end earlier instead of overlapping more than allowed.
-    cueOut -= fadeOut - o.maxOverlap;
-    fadeOut = o.maxOverlap;
-  }
   // Never let the cue points cross (very short or silent files).
-  if (cueOut - cueIn < 1) return { cueIn: 0, cueOut: duration, fadeIn: 0, fadeOut: 0, sustained };
+  if (handOver - cueIn < 1)
+    return { cueIn: 0, cueOut: duration, end: duration, fadeIn: 0, fadeOut: 0, sustained };
   const r3 = (v: number) => Math.round(v * 1000) / 1000;
   return {
     cueIn: r3(cueIn),
-    cueOut: r3(cueOut),
+    cueOut: r3(handOver),
+    end: r3(end),
     fadeIn: r3(fadeIn),
-    fadeOut: r3(fadeOut),
+    fadeOut: 0,
     sustained,
   };
 }

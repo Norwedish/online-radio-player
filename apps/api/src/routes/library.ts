@@ -18,7 +18,7 @@ import { pipeline } from "node:stream/promises";
 import { z } from "zod";
 import type { AppContext } from "../context.js";
 import { HttpError, audit, guard, idParam, notFound, parse, sendFileRange } from "../http.js";
-import { analyzeMedia, recomputeAllAutocue, recomputeAutocue } from "../services/media/loudness.js";
+import { analyzeMedia, recalculateAllCues, recomputeAutocue } from "../services/media/loudness.js";
 import { applySuggestion, suggestForMedia } from "../services/media/metadata-lookup.js";
 import { saveArtwork } from "../services/media/probe.js";
 import {
@@ -510,16 +510,13 @@ export async function libraryRoutes(app: FastifyInstance, ctx: AppContext): Prom
     {
       preHandler: guard("media:manage"),
       config: {
-        summary: "Recompute cue points for the whole library from stored loudness envelopes",
+        summary:
+          "Recalculate cue points for the whole library: delete all old cues and fades (manual ones too) and detect them again",
         tags: ["media"],
       },
     },
     async (req) => {
-      const body = parse(
-        z.object({ adoptManual: z.boolean().default(false) }).default({}),
-        req.body ?? {},
-      );
-      const report = recomputeAllAutocue(repos, {}, body.adoptManual);
+      const report = recalculateAllCues(repos);
       audit(ctx, req, "media.autocue", "media", null, report);
       return report;
     },

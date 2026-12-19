@@ -12,8 +12,14 @@ export interface DeckSource {
   /** File path, or `lavfi:<graph>` for generated audio (tests/emergency tone). */
   path: string;
   cueIn: number;
-  /** Seconds to play from cueIn (null = to the end of the file). */
+  /** Seconds from cueIn to cue-out (null = to the end of the file). */
   duration: number | null;
+  /**
+   * Seconds the deck may keep playing after cue-out (the track playing out under the next
+   * one); 0 = stop at cue-out, Infinity = to the end of the file. `fadeOut` applies to the
+   * end of a finite window.
+   */
+  tail?: number;
   fadeIn: number;
   fadeOut: number;
   gainDb: number;
@@ -65,9 +71,22 @@ export class Deck extends EventEmitter {
     if (f.fadeOut !== undefined) this.fadeOutSec = Math.max(0, f.fadeOut);
   }
 
-  /** Effective length in seconds (cue-out applied). */
+  /** Seconds from cue-in to cue-out (where the next track starts). */
   get duration(): number {
     return this.source.duration ?? Number.POSITIVE_INFINITY;
+  }
+
+  /** Seconds from cue-in to where the deck stops: cue-out plus the play-out tail. */
+  get end(): number {
+    return this.duration + Math.max(0, this.source.tail ?? 0);
+  }
+
+  /** Whether the `cueout` event was emitted (fired once, at cue-out or at the file end). */
+  private cueOutEmitted = false;
+
+  /** Past cue-out: the deck is playing out its tail under the next item. */
+  get pastCueOut(): boolean {
+    return this.cueOutEmitted;
   }
 
   /** Seconds played since cue-in. */
@@ -86,7 +105,7 @@ export class Deck extends EventEmitter {
 
   /** Current fade level 0–1 (built-in fades × fade ramps, loudness gain left out), for display. */
   get level(): number {
-    const dur = Number.isFinite(this.duration) ? this.duration : 1e9;
+    const dur = Number.isFinite(this.end) ? this.end : 1e9;
     return trackGainAt(this.position, dur, this.fadeInSec, this.fadeOutSec, 0) * this.rampGain();
   }
 
@@ -114,8 +133,9 @@ export class Deck extends EventEmitter {
       if (seek > 0) args.push("-ss", seek.toFixed(3));
       args.push("-i", this.source.path);
     }
-    if (this.source.duration !== null && !this.source.loop) {
-      args.push("-t", Math.max(0.05, this.source.duration - this.startOffset).toFixed(3));
+    // An unlimited tail (studio players) plays to the end of the file.
+    if (this.source.duration !== null && !this.source.loop && Number.isFinite(this.end)) {
+      args.push("-t", Math.max(0.05, this.end - this.startOffset).toFixed(3));
     }
     args.push("-vn", "-f", "s16le", "-ar", String(SAMPLE_RATE), "-ac", "2", "pipe:1");
     const proc = spawn("ffmpeg", args, { windowsHide: true, stdio: ["ignore", "pipe", "pipe"] });
@@ -185,7 +205,7 @@ export class Deck extends EventEmitter {
     const got = chunk.length / BYTES_PER_FRAME;
     if (got < frames && !this.eof) this.underruns += 1;
     const pos0 = this.position;
-    const dur = Number.isFinite(this.duration) ? this.duration : 1e9;
+    const dur = Number.isFinite(this.end) ? this.end : 1e9;
     let gain = 0;
     for (let f = 0; f < got; f += 1) {
       // Gain is recomputed per 64-frame block (the mix frame size): smooth and cheap.
@@ -201,12 +221,18 @@ export class Deck extends EventEmitter {
     }
     this.advanceRamp(got);
     this.playedFrames += got;
+    const atEof =
+      this.eof && this.ring.length === 0 && this.pending.length === 0 && this.state === "playing";
+    // Cue-out: the next track starts here while this one plays on (also when the file ends first).
     if (
-      this.eof &&
-      this.ring.length === 0 &&
-      this.pending.length === 0 &&
-      this.state === "playing"
+      !this.cueOutEmitted &&
+      !this.source.loop &&
+      (this.position >= this.duration - 1e-6 || atEof)
     ) {
+      this.cueOutEmitted = true;
+      this.emit("cueout");
+    }
+    if (atEof && this.state === "playing") {
       if (this.source.loop) {
         this.load(0);
         this.state = "playing";

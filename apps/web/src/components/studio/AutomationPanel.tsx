@@ -303,8 +303,6 @@ export function QueuePanel({
   const starts = estimateQueueStarts(
     queue,
     now + (np ? Math.max(0, np.duration - playhead) * 1000 : 0),
-    np,
-    state?.maxOverlap ?? 6,
     now,
   );
   /** Inserts a dropped library track; false when the drop was something else. */

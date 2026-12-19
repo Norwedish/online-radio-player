@@ -63,14 +63,14 @@ export const SETTING_DEFINITIONS = {
     schema: z.number().gte(-40).lte(0),
     category: "audio",
     worker: false,
-    label: "Crossfade trigger (dB below loudness)",
+    label: "Cue out / next song starts (dB below loudness)",
     default: -7,
   },
   "audio.autocue.maxOverlap": {
     schema: z.number().gte(0).lte(30),
     category: "audio",
     worker: true,
-    label: "Maximum crossfade (s)",
+    label: "Maximum overlap after cue out (s)",
     default: 6,
   },
   "audio.skipFadeSeconds": {
@@ -225,9 +225,9 @@ export const SETTING_HELP: Record<SettingKey, string> = {
   "audio.autocue.cueOutThreshold":
     "Where a track ends: the last moment it is louder than this many dB below its average loudness. Lower (−42) plays fades out to near silence; higher (−30) cuts the quiet tail off sooner. Liquidsoap: cue_out_threshold.",
   "audio.autocue.crossThreshold":
-    "When the next song starts: the moment the outro has dropped this many dB below the track's average. −7 starts early (long, overlapping crossfades); −15 waits until the outro is quieter (shorter, tighter crossfades). Liquidsoap: cross_threshold.",
+    "Where cue out goes, the moment the next song starts: when the outro has dropped this many dB below the track's average. The old song is not faded: it plays on under the next one until it ends by itself. −7 starts early (longer overlap); −15 waits until the outro is quieter (shorter overlap). Liquidsoap: cross_threshold. Press “Recalculate cues” in the media library to apply a change to the library.",
   "audio.autocue.maxOverlap":
-    "The longest two songs may play over each other. A track with a longer fade-out is ended earlier instead. 0 turns crossfading off. Applied to playout immediately.",
+    "The longest the old song may play on under the next one after its cue out. For a track with a longer ending the cue out moves later instead, and playout stops a track at the latest this long after its cue out. 0 turns overlapping off. Applied to playout immediately.",
   "audio.skipFadeSeconds":
     "How long a skipped track takes to fade out while the next one already starts at its cue-in. Also used when you jump to a track in the queue. Applied to playout immediately.",
   "audio.autocue.sustainedEndings":

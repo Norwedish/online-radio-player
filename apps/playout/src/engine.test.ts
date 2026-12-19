@@ -375,15 +375,15 @@ describe("news refresh", () => {
 });
 
 describe("crossfades (autocue)", () => {
-  it("starts the next track at the detected fade point and overlaps both", async () => {
+  it("starts the next track at cue-out and overlaps both", async () => {
     const t = setup({ startOffset: 10 });
     t.source.hours.set(t.hourKey(B - 1), [
-      item(files.s6!, 6, { title: "A", plannedStart: t.t0, fadeOut: 2 }),
-      item(files.s4!, 4, { title: "B", plannedStart: t.t0 + 6000 }),
+      item(files.s6!, 4, { title: "A", plannedStart: t.t0 }),
+      item(files.s4!, 4, { title: "B", plannedStart: t.t0 + 4000 }),
     ]);
     t.engine.start();
     await t.run(4.15);
-    // A is 6 s long with a 2 s fade region → B starts at 4 s, while A still plays.
+    // A's file is 6 s with its cue-out at 4 s → B starts at 4 s, while A still plays.
     expect(t.started).toEqual(["A", "B"]);
     expect(t.engine.current!.item.title).toBe("B");
     const startedAt = t.engine.current!.startedAt - t.t0;
@@ -399,18 +399,19 @@ describe("crossfades (autocue)", () => {
     t.engine.shutdown();
   }, 30_000);
 
-  it("the old track plays on unfaded to its cue-out; the next starts at full level", async () => {
+  it("the old track plays on unfaded past its cue-out to its own end, ignoring old fade-outs", async () => {
     const t = setup({ startOffset: 10 });
     t.source.hours.set(t.hourKey(B - 1), [
-      item(files.s6!, 6, { title: "A", plannedStart: t.t0, fadeOut: 2 }),
-      item(files.s4!, 4, { title: "B", plannedStart: t.t0 + 6000, fadeIn: 1 }),
+      // A stored fade-out from the old model must not fade the play-out.
+      item(files.s6!, 4, { title: "A", plannedStart: t.t0, fadeOut: 2 }),
+      item(files.s4!, 4, { title: "B", plannedStart: t.t0 + 4000 }),
     ]);
     t.engine.start();
     await t.run(4.15);
     expect(t.started).toEqual(["A", "B"]);
     const a = [...t.mixer.decks.automation].find((d) => d !== t.engine.current!.deck)!;
     const b = t.engine.current!.deck;
-    // 1.2 s into the 2 s overlap: A is still at full level (no fade), B skipped its fade-in.
+    // 1.2 s into the 2 s overlap: A is still at full level (no fade), B too.
     await t.run(1.2);
     expect(a.level).toBeCloseTo(1, 2);
     expect(b.level).toBeCloseTo(1, 2);
@@ -448,39 +449,38 @@ describe("crossfades (autocue)", () => {
     t.engine.shutdown();
   }, 30_000);
 
-  it("starts the first song under the fading tail of the news", async () => {
+  it("starts the first song under the tail of the news", async () => {
     const t = setup({ startOffset: 0.5 });
     t.source.hours.set(t.hourKey(B), [
-      item(files.news!, 3, {
+      // 3 s bulletin with its cue-out at 2 s.
+      item(files.news!, 2, {
         kind: "news",
         title: "News 11",
         locked: true,
         plannedStart: B,
-        fadeOut: 1,
       }),
-      item(files.s4!, 4, { title: "C", plannedStart: B + 3000 }),
+      item(files.s4!, 4, { title: "C", plannedStart: B + 2000 }),
     ]);
     t.engine.start();
     await t.run(0.2);
     expect(t.started).toEqual(["News 11"]);
     const newsStart = t.engine.current!.startedAt - t.t0;
-    // C comes in 1 s before the news ends, while the news is still fading.
+    // C comes in at the news's cue-out, 1 s before the bulletin ends.
     await t.run((newsStart + 2150) / 1000 - 0.2);
     expect(t.started).toEqual(["News 11", "C"]);
     expect(t.mixer.decks.automation.size).toBe(2);
     t.engine.shutdown();
   }, 30_000);
 
-  it("crossfades a song into the news at its cue point", async () => {
-    const t = setup({ startOffset: 10 });
-    t.source.hours.set(t.hourKey(B - 1), [
-      item(files.s6!, 6, { title: "A", plannedStart: t.t0, fadeOut: 2 }),
-    ]);
+  it("starts the news at a song's cue-out, under its tail", async () => {
+    const t = setup({ startOffset: 8 });
+    t.source.hours.set(t.hourKey(B - 1), [item(files.s6!, 4, { title: "A", plannedStart: t.t0 })]);
     t.source.hours.set(t.hourKey(B), [news()]);
     t.engine.start();
     await t.run(3.7);
     expect(t.started).toEqual(["A"]);
-    // A reaches its crossfade point (2 s before its end): the news starts under its tail.
+    // A reaches its cue-out 4 s before the news (tolerance 5 s): the news starts early,
+    // while A plays on to its end.
     await t.run(0.6);
     expect(t.started).toEqual(["A", "News 11"]);
     expect(t.mixer.decks.automation.size).toBe(2);
