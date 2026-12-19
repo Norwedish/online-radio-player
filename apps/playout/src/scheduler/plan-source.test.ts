@@ -62,6 +62,50 @@ function setSettings(patch: Partial<GeneratorSettings>): void {
   repos.schedule.setSetting(SCHEDULE_KEYS.generator, patch);
 }
 
+describe("SqlitePlanSource hour items", () => {
+  const planHour = (items: { mediaId: number; length: number }[]) =>
+    repos.schedule.savePlan({
+      date: "2030-01-01",
+      hour: 10,
+      status: "ready",
+      totalSeconds: items.reduce((s, i) => s + i.length, 0),
+      warnings: [],
+      snapshot: null,
+      items: items.map((i, n) => ({
+        mediaId: i.mediaId,
+        kind: "music",
+        startSeconds: n * 200,
+        length: i.length,
+        playlistId: null,
+        artist: null,
+        title: null,
+        locked: false,
+      })),
+    });
+
+  it("plays to the current cue-out, not the length from when the hour was planned", () => {
+    const later = addTrack(GENERAL_PLAYLIST, "A", 200);
+    const earlier = addTrack(GENERAL_PLAYLIST, "B", 200);
+    // Planned with cue-outs at 150 s; recalculated since then to 180 s and 120 s.
+    planHour([
+      { mediaId: later, length: 150 },
+      { mediaId: earlier, length: 150 },
+    ]);
+    repos.media.update(later, { cue_in: 0, cue_out: 180 });
+    repos.media.update(earlier, { cue_in: 0, cue_out: 120 });
+
+    const items = source.hourItems("2030-01-01", 10)!.items;
+    expect(items.map((i) => i.duration)).toEqual([180, 120]);
+  });
+
+  it("falls back to the planned length when the file has no known length", () => {
+    const unknown = addTrack(GENERAL_PLAYLIST, "C", 0);
+    planHour([{ mediaId: unknown, length: 95 }]);
+
+    expect(source.hourItems("2030-01-01", 10)!.items[0]!.duration).toBe(95);
+  });
+});
+
 describe("SqlitePlanSource filler", () => {
   it("uses the General playlist outside Christmas mode", () => {
     const general = addTrack(GENERAL_PLAYLIST, "General Artist");

@@ -98,19 +98,17 @@ export class SqlitePlanSource implements PlanSource {
       if (row.kind === "live") continue;
       const m = row.media_id !== null ? media.get(row.media_id) : undefined;
       if (!m || m.status === "missing" || m.status === "disabled") continue;
-      items.push(
-        mediaToItem(m, {
-          kind: row.kind,
-          planId: plan.id,
-          planItemId: row.id,
-          plannedStart: start + row.start_seconds * 1000,
-          locked: row.is_locked,
-          duration:
-            row.length > 0
-              ? Math.min(row.length, mediaToItem(m).duration || row.length)
-              : mediaToItem(m).duration,
-        }),
-      );
+      const item = mediaToItem(m, {
+        kind: row.kind,
+        planId: plan.id,
+        planItemId: row.id,
+        plannedStart: start + row.start_seconds * 1000,
+        locked: row.is_locked,
+      });
+      // The track plays to its current cue-out (cues may have changed since the hour was
+      // planned); the planned length is only a fallback when the file has no known length.
+      if (!(item.duration > 0) && row.length > 0) item.duration = row.length;
+      items.push(item);
     }
     return { planId: plan.id, items };
   }
