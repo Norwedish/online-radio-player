@@ -5,6 +5,20 @@ import { addDays, stationNow } from "@radio/core";
 import type { AppContext } from "../context.js";
 import { HttpError, guard, parse } from "../http.js";
 
+/**
+ * Title and artist as listeners see them (website, public WebSocket). Every item shows its
+ * own tags, news bulletins included; a bulletin without tags shows "News" by `newsArtist`.
+ */
+export function publicTitle(
+  item: { kind?: string; title?: string | null; artist?: string | null },
+  newsArtist: string,
+): { title: string; artist: string } {
+  const title = item.title ?? "";
+  const artist = item.artist ?? "";
+  if (item.kind === "news" && !title && !artist) return { title: "News", artist: newsArtist };
+  return { title, artist };
+}
+
 export async function publicRoutes(app: FastifyInstance, ctx: AppContext): Promise<void> {
   const { repos } = ctx;
   const pub = { config: { rateLimit: { max: 60, timeWindow: "1 minute" }, tags: ["public"] } };
@@ -47,33 +61,20 @@ export async function publicRoutes(app: FastifyInstance, ctx: AppContext): Promi
           logoUrl: station?.logo_url ?? null,
           colors: station?.colors ?? {},
         },
-        nowPlaying:
-          np && np.kind !== "news"
-            ? {
-                title: np.title,
-                artist: np.artist,
-                kind: np.kind,
-                artworkUrl: np.artworkUrl,
-                startedAt: new Date(np.startedAt).toISOString(),
-                duration: np.duration,
-                position: np.position,
-                isRequest: np.source === "request",
-              }
-            : np
-              ? {
-                  title: "News",
-                  artist: station?.name ?? "",
-                  kind: "news",
-                  artworkUrl: null,
-                  startedAt: new Date(np.startedAt).toISOString(),
-                  duration: np.duration,
-                  position: np.position,
-                  isRequest: false,
-                }
-              : null,
+        nowPlaying: np
+          ? {
+              // A bulletin shows its own tags; "News" by the station only when it has none.
+              ...publicTitle(np, station?.name ?? ""),
+              kind: np.kind,
+              artworkUrl: np.artworkUrl,
+              startedAt: new Date(np.startedAt).toISOString(),
+              duration: np.duration,
+              position: np.position,
+              isRequest: np.source === "request",
+            }
+          : null,
         next: (state?.queue ?? []).slice(0, 3).map((q) => ({
-          title: q.kind === "news" ? "News" : q.title,
-          artist: q.kind === "news" ? "" : q.artist,
+          ...publicTitle(q, ""),
           kind: q.kind,
         })),
         live: {

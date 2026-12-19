@@ -208,10 +208,10 @@ export class StationSync {
     return this.currentListeners;
   }
 
-  /** ICY metadata for MP3/AAC mounts via the Icecast admin API. */
+  /** ICY metadata for MP3/AAC mounts via the Icecast admin API (news bulletins included). */
   private async updateIcecastMetadata(item: QueueItem): Promise<void> {
     const pw = secret(this.config.icecast.adminPasswordEnv);
-    if (!pw || item.kind === "news") return;
+    if (!pw) return;
     const song = [item.artist, item.title].filter(Boolean).join(" - ") || this.config.station.name;
     const auth = Buffer.from(`${this.config.icecast.adminUser}:${pw}`).toString("base64");
     for (const m of this.config.icecast.mounts.filter((x) => x.codec !== "opus")) {

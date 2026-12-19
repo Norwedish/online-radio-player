@@ -347,8 +347,9 @@ describe("news refresh", () => {
         ? ({
             id,
             path: files.s6!,
-            title: "News 11",
-            artist: null,
+            // The new file has its own tags (they go to the stream title).
+            title: "Nieuws 11:00",
+            artist: "ANP",
             duration: 6,
             cue_in: 0.2,
             cue_out: 5.9,
@@ -363,8 +364,10 @@ describe("news refresh", () => {
         : undefined) as typeof t.source.media;
     t.engine.start();
     await t.run(7);
-    expect(t.started).toEqual(["A", "News 11"]);
+    expect(t.started).toEqual(["A", "Nieuws 11:00"]);
     expect(t.engine.current!.item).toMatchObject({
+      title: "Nieuws 11:00",
+      artist: "ANP",
       path: files.s6,
       cueIn: 0.2,
       duration: 5.7,

@@ -198,7 +198,7 @@ export function PlayerDeck({
           <p className="truncate font-display text-xl font-semibold leading-tight">
             {item ? item.title || trackLine(item) : "No track loaded"}
           </p>
-          <p className="truncate text-sm text-muted">{item?.kind === "news" ? "" : item?.artist}</p>
+          <p className="truncate text-sm text-muted">{item?.artist}</p>
         </div>
 
         {/* Timers: remaining is the one that matters on air. */}

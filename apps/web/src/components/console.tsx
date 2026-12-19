@@ -95,7 +95,7 @@ export function NowPlayingCard({
         >
           {np.kind === "news" ? np.title || "News" : np.title || "Untitled"}
         </p>
-        <p className="truncate text-muted">{np.kind === "news" ? "" : np.artist}</p>
+        <p className="truncate text-muted">{np.artist}</p>
         <div
           className="mt-3 h-1.5 overflow-hidden rounded-full bg-line"
           role="progressbar"

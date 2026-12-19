@@ -601,7 +601,7 @@ export class PlayoutEngine extends EventEmitter {
 
   /**
    * News bulletins are replaced under the same file name all day: just before one goes on
-   * air, take its current length and cue points from the library instead of the values
+   * air, take its current length, cue points and tags from the library instead of the values
    * from when the hour was planned. Other items are returned unchanged.
    */
   private freshen(item: QueueItem): QueueItem {
@@ -612,6 +612,9 @@ export class PlayoutEngine extends EventEmitter {
     return {
       ...item,
       path: f.path,
+      // The new bulletin's own tags (stream title, now playing), when it has them.
+      title: f.title || item.title,
+      artist: f.artist || item.artist,
       duration: f.duration,
       cueIn: f.cueIn,
       cueOut: f.cueOut,

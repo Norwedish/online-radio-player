@@ -976,6 +976,32 @@ describe("media upload (M2.6)", () => {
 });
 
 describe("public API (M11.2/M11.4)", () => {
+  it("now-playing shows a news bulletin's own artist and title", async () => {
+    const saved = ctx.worker.lastState;
+    try {
+      const state = structuredClone(saved)!;
+      state.nowPlaying = {
+        ...state.nowPlaying!,
+        kind: "news",
+        title: "Nieuws 12:00",
+        artist: "ANP",
+      };
+      state.queue = [
+        { ...state.queue[0]!, kind: "news", title: "Nieuws 13:00", artist: "ANP" },
+        { ...state.queue[0]!, kind: "news", title: "", artist: "" },
+      ];
+      ctx.worker.lastState = state;
+      const np = (await app.inject({ url: "/api/public/now-playing" })).json();
+      expect(np.nowPlaying).toMatchObject({ title: "Nieuws 12:00", artist: "ANP", kind: "news" });
+      expect(np.next).toEqual([
+        { title: "Nieuws 13:00", artist: "ANP", kind: "news" },
+        { title: "News", artist: "", kind: "news" },
+      ]);
+    } finally {
+      ctx.worker.lastState = saved;
+    }
+  });
+
   it("now-playing, schedule and history are public and CORS-enabled", async () => {
     const np = await app.inject({ url: "/api/public/now-playing" });
     expect(np.statusCode).toBe(200);
@@ -1149,16 +1175,19 @@ describe("WebSocket (M6.2)", () => {
       anon.once("message", (d) => r(JSON.parse(String(d)))),
     );
     expect(first.data).toMatchObject({ authenticated: false, channels: [] });
-    // Anonymous sockets get a redacted now-playing; news items hide their title.
+    // Anonymous sockets get a redacted now-playing (title and artist only); a news bulletin
+    // shows its own tags, or "News" when it has none.
     const anonMsgs: { type: string; data: unknown }[] = [];
     anon.on("message", (d) => anonMsgs.push(JSON.parse(String(d))));
     ctx.sync.onWorkerEvent("now_playing", { title: "Song", artist: "Band", kind: "music" });
     ctx.sync.onWorkerEvent("now_playing", { title: "Bulletin 12:00", artist: "ANP", kind: "news" });
+    ctx.sync.onWorkerEvent("now_playing", { title: "", artist: "", kind: "news" });
     const t1 = Date.now();
-    while (anonMsgs.length < 2 && Date.now() - t1 < 1000)
+    while (anonMsgs.length < 3 && Date.now() - t1 < 1000)
       await new Promise((r) => setTimeout(r, 5));
     expect(anonMsgs).toEqual([
       { type: "public:now-playing", data: { title: "Song", artist: "Band" } },
+      { type: "public:now-playing", data: { title: "Bulletin 12:00", artist: "ANP" } },
       { type: "public:now-playing", data: { title: "News", artist: "" } },
     ]);
     anon.close();

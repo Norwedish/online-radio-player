@@ -6,6 +6,7 @@ import { PROJECT_NAME, PROJECT_VERSION, can } from "@radio/shared";
 import type { AppContext } from "../context.js";
 import type { BusMessage, Channel } from "../services/bus.js";
 import { HttpError, parse } from "../http.js";
+import { publicTitle } from "./public.js";
 
 export interface RouteInfo {
   method: string;
@@ -320,10 +321,7 @@ export async function systemRoutes(
         const item = m.data as { title?: string; artist?: string; kind?: string } | null;
         send({
           type: "public:now-playing",
-          data: {
-            title: item?.kind === "news" ? "News" : item?.title,
-            artist: item?.kind === "news" ? "" : item?.artist,
-          },
+          data: item ? publicTitle(item, "") : {},
         });
       }
     });

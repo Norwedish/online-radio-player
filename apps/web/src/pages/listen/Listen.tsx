@@ -358,10 +358,10 @@ function UpNext() {
                 {String(i + 1).padStart(2, "0")}
               </span>
               <span className="truncate text-[15px] font-semibold">
-                {n.kind === "news" ? "News" : n.title}
+                {n.kind === "news" ? n.title || "News" : n.title}
               </span>
               <span className="truncate text-[13px] text-white/55">
-                {n.kind === "news" ? "Bulletin" : n.artist}
+                {n.kind === "news" ? n.artist || "Bulletin" : n.artist}
               </span>
               {n.kind === "news" ? (
                 <Newspaper
