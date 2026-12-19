@@ -86,7 +86,10 @@ media/
   suggestions_ tab; apply or reject them. Tracks without tags get artist/title from an
   `Artist - Title.mp3` filename and are listed under the _missing tags_ filter.
 - **Filters**: search, status, playlist (each playlist is the folder of the same name, as in
-  the studio library), sort and _missing tags only_ can be combined.
+  the studio library), cue points, sort and _missing tags only_ can be combined.
+- **Cues** column: _manual_ (set by hand; analyses leave them alone, only _Recalculate cues_
+  replaces them), _auto_ (detected from the loudness) or _not detected_ (not measured yet: the
+  track plays from start to end). The cue points filter shows one of these at a time.
 - **Duplicates**: the _Duplicates_ tab groups identical files (same content) and near duplicates
   (same artist/title, length within 2 s). Merge (keep one; playlists, plans and history move to it and the others are disabled) or ignore.
 

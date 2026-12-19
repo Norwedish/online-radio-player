@@ -62,6 +62,8 @@ export interface MediaQuery {
   missingTags?: boolean;
   playlistId?: number;
   pathPrefix?: string;
+  /** Where the cue points come from: set by hand, detected, or not detected yet. */
+  cueSource?: "manual" | "auto" | "none";
   sort?: "artist" | "title" | "album" | "duration" | "created_at" | "loudness_lufs";
   order?: "asc" | "desc";
   limit?: number;
@@ -266,6 +268,14 @@ export class MediaRepository {
     if (query.pathPrefix) {
       where.push("(m.relative_path LIKE @pp OR m.path LIKE @pp)");
       params.pp = `${query.pathPrefix}%`;
+    }
+    if (query.cueSource === "manual") where.push("m.cue_source = 'manual'");
+    else if (query.cueSource) {
+      // Not pinned by hand: detected when a detection result is stored, else not yet.
+      where.push("(m.cue_source IS NULL OR m.cue_source <> 'manual')");
+      where.push(
+        query.cueSource === "auto" ? "m.autocue_json IS NOT NULL" : "m.autocue_json IS NULL",
+      );
     }
     const sortable = ["artist", "title", "album", "duration", "created_at", "loudness_lufs"];
     const sort = query.sort && sortable.includes(query.sort) ? query.sort : "artist";

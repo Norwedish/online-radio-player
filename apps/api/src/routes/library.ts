@@ -64,6 +64,7 @@ const mediaQuery = z.object({
   missingTags: z.coerce.boolean().optional(),
   playlistId: z.coerce.number().int().optional(),
   pathPrefix: z.string().max(300).optional(),
+  cueSource: z.enum(["manual", "auto", "none"]).optional(),
   sort: z.enum(["artist", "title", "album", "duration", "created_at", "loudness_lufs"]).optional(),
   order: z.enum(["asc", "desc"]).optional(),
   limit: z.coerce.number().int().min(1).max(500).optional(),

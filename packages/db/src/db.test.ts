@@ -155,6 +155,31 @@ describe("repositories (M1.4)", () => {
     expect(repos.media.duplicateGroups().some((g) => g.kind === "hash")).toBe(true);
   });
 
+  it("filters media by where the cue points come from", () => {
+    const repos = createRepositories(db);
+    repos.media.upsert({ path: "/m/m.mp3", title: "Manual", cue_source: "manual", cue_in: 2 });
+    repos.media.upsert({
+      path: "/m/a.mp3",
+      title: "Auto",
+      cue_source: "auto",
+      autocue_json: JSON.stringify({ cueIn: 0.1, cueOut: 170 }),
+    });
+    repos.media.upsert({ path: "/m/n.mp3", title: "Not detected" });
+    // A manual pin wins even when an old detection result is still stored.
+    repos.media.upsert({
+      path: "/m/p.mp3",
+      title: "Pinned",
+      cue_source: "manual",
+      autocue_json: JSON.stringify({ cueIn: 0, cueOut: 100 }),
+    });
+    const titles = (cueSource: "manual" | "auto" | "none") =>
+      repos.media.search({ cueSource, sort: "title" }).items.map((m) => m.title);
+    expect(titles("manual")).toEqual(["Manual", "Pinned"]);
+    expect(titles("auto")).toEqual(["Auto"]);
+    expect(titles("none")).toEqual(["Not detected"]);
+    expect(repos.media.search({}).total).toBe(4);
+  });
+
   it("lists playlists with the play time of their playable tracks", () => {
     const repos = createRepositories(db);
     const pl = repos.playlists.create({ name: "Xmas", role: "music" });

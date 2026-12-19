@@ -29,6 +29,27 @@ import { CueTransport } from "../../components/CueTransport";
 type Tab = "library" | "duplicates" | "suggestions";
 const PAGE = 50;
 
+/** Where a track's cue points come from: set by hand, detected, or not detected yet. */
+function CueSourceBadge({ media: m }: { media: Media }) {
+  if (m.cue_source === "manual")
+    return (
+      <span title="Set by hand: analyses leave them alone">
+        <Badge tone="info">manual</Badge>
+      </span>
+    );
+  if (m.autocue_json)
+    return (
+      <span title="Detected automatically from the loudness">
+        <Badge>auto</Badge>
+      </span>
+    );
+  return (
+    <span className="text-xs text-faint" title="Not detected yet: plays from start to end">
+      not detected
+    </span>
+  );
+}
+
 export default function MediaLibrary() {
   const { can } = useAuth();
   const manage = can("media:manage");
@@ -42,6 +63,8 @@ export default function MediaLibrary() {
   const [missingTags, setMissingTags] = useState(false);
   /** Playlist (= the folder of the same name) to show, like the studio library; "" = all. */
   const [playlistId, setPlaylistId] = useState("");
+  /** "" = any, else manual / auto / none (not detected yet), like the Cues column. */
+  const [cueSource, setCueSource] = useState("");
   const [sort, setSort] = useState("artist");
   const [page, setPage] = useState(0);
   const [editing, setEditing] = useState<number | null>(null);
@@ -62,7 +85,9 @@ export default function MediaLibrary() {
     ...(status ? { status } : {}),
     ...(missingTags ? { missingTags: "true" } : {}),
     ...(playlistId ? { playlistId } : {}),
+    ...(cueSource ? { cueSource } : {}),
   });
+  const filtered = Boolean(debounced || status || missingTags || playlistId || cueSource);
   const playlists = useQuery({
     queryKey: ["playlists"],
     queryFn: () => get<{ items: Playlist[] }>("/api/playlists"),
@@ -293,6 +318,20 @@ export default function MediaLibrary() {
               ))}
             </Select>
             <Select
+              value={cueSource}
+              onChange={(e) => {
+                setCueSource(e.target.value);
+                setPage(0);
+              }}
+              className="w-44"
+              aria-label="Cue points filter"
+            >
+              <option value="">Any cue points</option>
+              <option value="manual">Manual cues</option>
+              <option value="auto">Automatic cues</option>
+              <option value="none">Cues not detected</option>
+            </Select>
+            <Select
               value={sort}
               onChange={(e) => setSort(e.target.value)}
               className="w-40"
@@ -326,6 +365,7 @@ export default function MediaLibrary() {
                   <th className="hidden lg:table-cell">Folder</th>
                   <th className="text-right">Length</th>
                   <th className="hidden text-right sm:table-cell">Loudness</th>
+                  <th className="hidden sm:table-cell">Cues</th>
                   <th>Status</th>
                 </tr>
               </thead>
@@ -349,6 +389,9 @@ export default function MediaLibrary() {
                         ? `${m.loudness_lufs.toFixed(1)} LUFS`
                         : "–"}
                     </td>
+                    <td className="hidden sm:table-cell">
+                      <CueSourceBadge media={m} />
+                    </td>
                     <td>
                       {m.status === "ok" ? (
                         m.tags.tagsMissing ? (
@@ -366,14 +409,8 @@ export default function MediaLibrary() {
             </Table>
           ) : (
             <div className="p-4">
-              <Empty
-                title={
-                  debounced || status || missingTags || playlistId
-                    ? "Nothing matches"
-                    : "The library is empty"
-                }
-              >
-                {debounced || status || missingTags || playlistId
+              <Empty title={filtered ? "Nothing matches" : "The library is empty"}>
+                {filtered
                   ? "Try another search or filter."
                   : "Upload files or put them in the media folder and run a scan."}
               </Empty>
